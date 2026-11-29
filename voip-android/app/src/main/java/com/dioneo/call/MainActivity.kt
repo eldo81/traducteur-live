@@ -489,6 +489,25 @@ fun AccountScreen() {
             label = { Text("Auth ID (optionnel, si différent de l'identifiant)") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
 
+        val cidParsed = remember(cfg.callerId) { Phone.parse(cfg.callerId, prefs.region) }
+        OutlinedTextField(
+            cfg.callerId, { cfg = cfg.copy(callerId = it) },
+            label = { Text("Numéro affiché (optionnel, ex. +32 470 12 34 56)") },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            isError = cfg.callerId.isNotBlank() && cidParsed == null,
+            supportingText = {
+                Text(
+                    when {
+                        cfg.callerId.isBlank() -> "Vide = numéro par défaut de votre connexion SIP."
+                        cidParsed == null -> "Numéro invalide."
+                        else -> "${flagOf(cidParsed.region)} ${cidParsed.international} · ${cidParsed.typeLabel}. " +
+                            "Doit être acheté ou vérifié chez l'opérateur, sinon il sera remplacé ou l'appel refusé."
+                    }
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
         Text("Transport", fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Transport.entries.forEach { t ->

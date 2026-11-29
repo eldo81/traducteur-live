@@ -182,6 +182,12 @@ object Sip {
             ?: return "Numéro invalide."
         val params = core.createCallParams(null) ?: return "Moteur VoIP indisponible."
         params.setMediaEncryption(if (cfg.srtp) MediaEncryption.SRTP else MediaEncryption.None)
+        // Numéro affiché : l'opérateur l'applique seulement s'il vous appartient (acheté ou vérifié)
+        callerIdE164(cfg)?.let { cid ->
+            val uri = "<sip:${cfg.format.apply(cid)}@${cfg.domain}>"
+            params.addCustomHeader("P-Asserted-Identity", uri)
+            params.addCustomHeader("P-Preferred-Identity", uri)
+        }
         lastDialedE164 = e164
         _call.value = CallInfo(e164, "Appel en cours…", false, false, false, false)
         startService(incoming = false)
@@ -192,6 +198,9 @@ object Sip {
         }
         return null
     }
+
+    fun callerIdE164(cfg: SipConfig = prefs.sip): String? =
+        cfg.callerId.takeIf { it.isNotBlank() }?.let { Phone.parse(it, prefs.region)?.e164 }
 
     fun current(): Call? = core.currentCall ?: core.calls.firstOrNull()
 

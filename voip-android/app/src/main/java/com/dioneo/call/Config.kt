@@ -60,6 +60,8 @@ data class SipConfig(
     val format: DialFormat = DialFormat.PLUS_E164,
     val srtp: Boolean = false,
     val stun: Boolean = true,
+    /** Numéro présenté à l'appelé (E.164). Vide = numéro par défaut de la connexion SIP. */
+    val callerId: String = "",
 ) {
     val isComplete get() = username.isNotBlank() && password.isNotBlank() && domain.isNotBlank()
 }
@@ -122,6 +124,7 @@ class Prefs(context: Context) {
             format = runCatching { DialFormat.valueOf(sp.getString("format", "PLUS_E164")!!) }.getOrDefault(DialFormat.PLUS_E164),
             srtp = sp.getBoolean("srtp", false),
             stun = sp.getBoolean("stun", true),
+            callerId = sp.getString("callerId", "")!!,
         )
         set(c) {
             sp.edit()
@@ -130,6 +133,7 @@ class Prefs(context: Context) {
                 .putString("proxy", c.proxy.trim()).putString("authId", c.authId.trim())
                 .putString("transport", c.transport.name).putString("format", c.format.name)
                 .putBoolean("srtp", c.srtp).putBoolean("stun", c.stun)
+                .putString("callerId", c.callerId.trim())
                 .apply()
         }
 

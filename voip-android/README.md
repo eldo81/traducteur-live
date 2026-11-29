@@ -60,6 +60,11 @@ Les tarifs pré-remplis dans l'onglet **Tarifs** sont **indicatifs** : remplacez
 
 **Données mobiles** : ~30-40 kB/s par sens en G.711, ~10-15 kB/s en Opus. 10 min ≈ 25-50 Mo.
 
+### Numéro affiché (onglet Compte)
+Vokali envoie le numéro saisi dans les en-têtes SIP `P-Asserted-Identity` / `P-Preferred-Identity`. L'opérateur ne l'applique que si le numéro vous appartient : acheté chez lui, ou vérifié (Telnyx : rubrique *Verified Numbers*, code par SMS/appel). Sinon il le remplace par le numéro par défaut de la connexion, ou refuse l'appel (403). Si Telnyx ignore l'en-tête, définissez le numéro dans les réglages *Outbound* de la SIP Connection (champ de type *Caller ID override*).
+
+Numéro mobile belge personnel affiché depuis Telnyx : à tester, mais les opérateurs belges filtrent les numéros belges arrivant de l'étranger (anti-usurpation). Pour un usage fiable vers la Belgique, affichez un numéro belge acheté chez l'opérateur SIP.
+
 ## 4. Dépannage
 
 | Symptôme | Cause | Correction |
