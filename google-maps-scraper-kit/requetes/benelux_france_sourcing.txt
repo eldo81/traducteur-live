@@ -1,0 +1,15 @@
+# Benelux / France : fournisseurs, exportateurs, négociants
+# Usage : python gmaps_leads.py -f requetes/benelux_france_sourcing.txt -l "Anvers" --region BE --lang fr
+exportateur
+négociant international
+grossiste alimentaire export
+food wholesaler export Africa
+trading company
+fournisseur produits agroalimentaires
+fabricant emballage
+grossiste matériel médical
+fournisseur équipement BTP
+véhicules d'occasion export
+pièces détachées export
+freight forwarder
+transitaire maritime

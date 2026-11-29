@@ -1,0 +1,20 @@
+# Afrique francophone : importateurs, distributeurs, logistique
+# Usage : python gmaps_leads.py -f requetes/afrique_import_export.txt -l "Dakar" --region SN
+importateur
+import export
+grossiste alimentaire
+distributeur produits alimentaires
+grossiste riz
+grossiste huile
+grossiste sucre
+grossiste matériaux de construction
+quincaillerie en gros
+distributeur pièces automobiles
+distributeur équipements industriels
+fournisseur emballage
+centrale d'achat
+transitaire
+commissionnaire en douane
+transport international de marchandises
+entreprise de logistique
+entrepôt de stockage
