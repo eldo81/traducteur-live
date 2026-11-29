@@ -190,9 +190,32 @@ def find_emails(website: str) -> list[str]:
 # --------------------------------------------------------------------------- #
 # Mise en forme
 # --------------------------------------------------------------------------- #
+# Préfixes mobiles par indicatif pays : un numéro fixe n'a pas de WhatsApp.
+# Sénégal : 70/75/76/77/78 = mobile, 33 = fixe. Côte d'Ivoire : 01/05/07 = mobile, 27/25 = fixe.
+MOBILE_PREFIX = {
+    "221": re.compile(r"^2217[05678]"),
+    "225": re.compile(r"^225(01|05|07)"),
+    "223": re.compile(r"^223[6-9]"),
+    "226": re.compile(r"^226[5-7]"),
+    "224": re.compile(r"^2246"),
+    "237": re.compile(r"^2376"),
+    "33": re.compile(r"^33[67]"),
+    "32": re.compile(r"^324"),
+    "31": re.compile(r"^316"),
+    "352": re.compile(r"^3526"),
+}
+
+
 def whatsapp_link(intl_phone: str) -> str:
     digits = re.sub(r"\D", "", intl_phone or "")
-    return f"https://wa.me/{digits}" if len(digits) >= 8 else ""
+    if len(digits) < 8:
+        return ""
+    for cc in sorted(MOBILE_PREFIX, key=len, reverse=True):
+        if digits.startswith(cc):
+            if not MOBILE_PREFIX[cc].match(digits):
+                return ""  # ligne fixe
+            break
+    return f"https://wa.me/{digits}"
 
 
 def to_row(p: dict, query: str) -> dict:

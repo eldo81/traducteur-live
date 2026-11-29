@@ -91,7 +91,7 @@ L'enrichissement e-mail (`--emails`) ne coûte rien côté Google.
 ## 4. Ce qu'il faut savoir (sans filtre)
 
 - **E-mails** : Google n'en fournit aucun. `--emails` les récupère sur les sites publics. Compte 20 à 40 % de fiches avec e-mail en Afrique de l'Ouest (beaucoup de PME n'ont pas de site) et 50 à 70 % au Benelux.
-- **En Afrique, le canal qui convertit est WhatsApp.** La colonne `whatsapp` donne un lien `wa.me` prêt à cliquer. Tous les numéros ne sont pas sur WhatsApp, surtout les fixes en +221 33.
+- **En Afrique, le canal qui convertit est WhatsApp.** La colonne `whatsapp` donne un lien `wa.me` prêt à cliquer, uniquement pour les mobiles (Sénégal : 70/75/76/77/78 ; les fixes en 33 sont exclus).
 - **Qualité** : Google Maps contient des fiches obsolètes. Combine `--require any` et `--min-reviews 3` pour du B2B sérieux.
 - **Limite Google** : 60 résultats maximum par requête et par zone. Pour couvrir une ville entière, utilise `--grid`.
 - **RGPD (Benelux, France)** : la prospection B2B est permise sur des adresses professionnelles, à condition de donner l'origine des données et un lien de désinscription dès le premier message. N'importe pas d'e-mails nominatifs (`prenom.nom@`) dans un outil d'envoi de masse sans base légale.
