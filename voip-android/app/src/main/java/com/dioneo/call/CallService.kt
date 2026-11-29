@@ -35,7 +35,7 @@ class CallService : Service() {
         val number = Sip.call.value?.number ?: ""
         val builder = NotificationCompat.Builder(this, if (incoming) CHANNEL_INCOMING else CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_stat_call)
-            .setContentTitle(if (incoming) "Appel entrant" else "Appel Dioneo Call")
+            .setContentTitle(if (incoming) "Appel entrant" else "Appel Vokali")
             .setContentText(number)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_CALL)

@@ -32,7 +32,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- « Appeler avec Dioneo Call » depuis les Contacts / le navigateur -->
+            <!-- « Appeler avec Vokali » depuis les Contacts / le navigateur -->
             <intent-filter>
                 <action android:name="android.intent.action.DIAL" />
                 <action android:name="android.intent.action.VIEW" />

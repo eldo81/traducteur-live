@@ -1,4 +1,4 @@
-name: Dioneo Call — build APK
+name: Vokali — build APK
 
 on:
   push:
@@ -39,21 +39,21 @@ jobs:
             echo "Nouvelle tentative dans $((i*60)) s (dépôts Maven limités ?)"; sleep $((i*60))
           done
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/DioneoCall-1.0.${{ github.run_number }}.apk
+          cp app/build/outputs/apk/release/app-release.apk out/Vokali-1.0.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DioneoCall-apk
+          name: Vokali-apk
           path: voip-android/out/*.apk
 
       - name: Publier en pré-release GitHub (téléchargement direct depuis le téléphone)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: dioneo-call-v1.0.${{ github.run_number }}
-          name: Dioneo Call 1.0.${{ github.run_number }}
+          tag_name: vokali-v1.0.${{ github.run_number }}
+          name: Vokali 1.0.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           prerelease: true
           files: voip-android/out/*.apk
           body: |
-            APK Android de Dioneo Call (appels VoIP vers fixes et mobiles via votre opérateur SIP).
+            APK Android de Vokali (appels VoIP vers fixes et mobiles via votre opérateur SIP).
             Installation : ouvrir ce lien sur le téléphone → télécharger l'APK → autoriser « sources inconnues ».

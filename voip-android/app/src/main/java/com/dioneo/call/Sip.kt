@@ -114,9 +114,9 @@ object Sip {
         app = context.applicationContext
         prefs = Prefs(app)
         val factory = Factory.instance()
-        factory.setDebugMode(BuildConfigLite.DEBUG, "DioneoCall")
+        factory.setDebugMode(BuildConfigLite.DEBUG, "Vokali")
         core = factory.createCore(null, null, app)
-        core.setUserAgent("DioneoCall", "1.0")
+        core.setUserAgent("Vokali", "1.0")
         core.addListener(listener)
         core.start()
         applyAccount(prefs.sip)

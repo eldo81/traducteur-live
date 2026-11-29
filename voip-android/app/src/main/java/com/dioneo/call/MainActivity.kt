@@ -135,7 +135,7 @@ private fun StatusBar(reg: Registration) {
         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Dioneo Call", fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+        Text("Vokali", fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
         Surface(color = if (reg.ok) Green else Color(0xFFF2A541), shape = CircleShape, modifier = Modifier.size(10.dp)) {}
         Spacer(Modifier.width(6.dp))
         Text(

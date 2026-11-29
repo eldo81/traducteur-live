@@ -16,5 +16,5 @@ dependencyResolutionManagement {
         maven { url = uri("https://download.linphone.org/maven_repository") }
     }
 }
-rootProject.name = "DioneoCall"
+rootProject.name = "Vokali"
 include(":app")

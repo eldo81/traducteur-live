@@ -1,4 +1,6 @@
-# Dioneo Call — app Android d'appels VoIP vers fixes et mobiles (Belgique + monde)
+# Vokali — app Android d'appels VoIP vers fixes et mobiles (Belgique + monde)
+
+> **Nom** : *Vokali* = *vox* (voix) + *kali*/*call* (appel). Court, prononçable en français, anglais et wolof. Avant tout dépôt public : vérifier la disponibilité de la marque (EUIPO/BOIP pour le Benelux, OAPI pour l'Afrique francophone), du domaine (vokali.com / vokali.app) et du nom sur le Play Store.
 
 Application Android native (Kotlin + Jetpack Compose) qui passe des appels **SIP/RTP** vers n'importe quel fixe ou mobile via un **opérateur SIP wholesale** (Telnyx, Zadarma, ou votre propre PBX). Vous payez le prix de gros de l'opérateur, sans la marge d'une app grand public.
 
@@ -12,7 +14,7 @@ Application Android native (Kotlin + Jetpack Compose) qui passe des appels **SIP
 | **Tarifs** | Grille par préfixe (324 = mobiles belges, 2217 = mobiles sénégalais…), modifiable, devise réglable |
 | **Compte** | Préréglages Telnyx / Zadarma / PBX perso, TLS, SRTP, STUN, format du numéro (+E164 / E164 / 00) |
 
-Bonus : l'app s'enregistre pour les liens `tel:` → depuis l'app Contacts, « Appeler avec Dioneo Call ».
+Bonus : l'app s'enregistre pour les liens `tel:` → depuis l'app Contacts, « Appeler avec Vokali ».
 
 **Stack technique** : Linphone SDK 5.3 (SIP, Opus/G.711/G.722, TLS, SRTP, jitter buffer, annulation d'écho), service de premier plan « micro » pour tenir l'appel écran éteint, identifiants chiffrés (Android Keystore).
 
@@ -21,7 +23,7 @@ Bonus : l'app s'enregistre pour les liens `tel:` → depuis l'app Contacts, « A
 Chaque push sur `voip-android/` déclenche GitHub Actions, qui compile l'APK et le publie en **pré-release** :
 `https://github.com/eldo81/traducteur-live/releases`
 
-Sur le téléphone : ouvrir le lien → `DioneoCall-1.0.X.apk` → autoriser l'installation depuis le navigateur. Android 8.0 minimum.
+Sur le téléphone : ouvrir le lien → `Vokali-1.0.X.apk` → autoriser l'installation depuis le navigateur. Android 8.0 minimum.
 
 > L'APK est signé avec la clé de debug : suffisant pour vous et votre équipe. Pour le Play Store, il faut une clé de release (voir §5).
 
