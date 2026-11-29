@@ -9,12 +9,12 @@ val Green = Color(0xFF1DB57A)
 val Red = Color(0xFFE5484D)
 
 private val scheme = darkColorScheme(
-    primary = Green,
+    primary = Color(0xFF00C2A8),
     onPrimary = Color(0xFF00210F),
-    secondary = Color(0xFFF2A541),
-    background = Color(0xFF0F1512),
-    surface = Color(0xFF0F1512),
-    surfaceVariant = Color(0xFF1B2620),
+    secondary = Color(0xFF8B6CF6),
+    background = Color(0xFF0F0E1A),
+    surface = Color(0xFF0F0E1A),
+    surfaceVariant = Color(0xFF1E1B33),
     onSurface = Color(0xFFE3ECE6),
     onSurfaceVariant = Color(0xFFA7B8AE),
     error = Red,
