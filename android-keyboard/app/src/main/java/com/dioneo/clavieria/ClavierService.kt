@@ -138,7 +138,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
             clipToPadding = false
         }
         toolbar = buildToolbar()
-        r.addView(toolbar, LinearLayout.LayoutParams(MATCH, dp(if (builtLand) 36 else 46)))
+        r.addView(toolbar, LinearLayout.LayoutParams(MATCH, dp(if (builtLand) 36 else 52)))
         panelHost = FrameLayout(this).apply { visibility = View.GONE; setBackgroundColor(skin.panel) }
         r.addView(panelHost, LinearLayout.LayoutParams(MATCH, WRAP))
         strip = buildStrip()
@@ -238,30 +238,39 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
             setOnClickListener { feedback.tick(prefs); toggleAi(Ai.ASSIST) }
         }
         t.addView(pill, LinearLayout.LayoutParams(WRAP, dp(30)).apply { marginEnd = dp(4) })
-        t.addView(toolButton(R.drawable.ic_spellcheck, "Corriger") { toggleAi(Ai.CORRECT) })
-        t.addView(toolButton(R.drawable.ic_rephrase, "Reformuler") { toggleAi(Ai.REPHRASE) })
-        t.addView(toolButton(R.drawable.ic_summary, "Résumer") { toggleAi(Ai.SUMMARY) })
-        t.addView(toolButton(R.drawable.ic_translate, "Traduire") { toggleAi(Ai.TRANSLATE) })
-        t.addView(toolButton(R.drawable.ic_mic, "Dictée vocale") { toggleVoice() })
-        t.addView(toolButton(R.drawable.ic_clipboard, "Presse-papiers") { toggleClipboard() })
-        t.addView(toolButton(R.drawable.ic_settings, "Réglages") { openSettings() })
+        t.addView(toolButton(R.drawable.ic_spellcheck, "Corriger", "Corriger") { toggleAi(Ai.CORRECT) })
+        t.addView(toolButton(R.drawable.ic_rephrase, "Reformuler", "Réécrire") { toggleAi(Ai.REPHRASE) })
+        t.addView(toolButton(R.drawable.ic_summary, "Résumer", "Résumer") { toggleAi(Ai.SUMMARY) })
+        t.addView(toolButton(R.drawable.ic_translate, "Traduire", "Traduire") { toggleAi(Ai.TRANSLATE) })
+        t.addView(toolButton(R.drawable.ic_mic, "Dictée vocale", "Dicter") { toggleVoice() })
+        t.addView(toolButton(R.drawable.ic_clipboard, "Presse-papiers", "Copies") { toggleClipboard() })
+        t.addView(toolButton(R.drawable.ic_settings, "Réglages", "Réglages") { openSettings() })
         return t
     }
 
-    private fun toolButton(icon: Int, desc: String, onClick: () -> Unit): View {
+    private fun toolButton(icon: Int, desc: String, label: String, onClick: () -> Unit): View {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            contentDescription = desc
+        }
         val iv = ImageView(this).apply {
             setImageResource(icon)
             imageTintList = ColorStateList.valueOf(skin.modText)
-            val pad = dp(7)
+            val pad = dp(if (builtLand) 6 else 3)
             setPadding(pad, pad, pad, pad)
-            contentDescription = desc
-            background = round(0, dp(17).toFloat())
         }
-        val f = FrameLayout(this)
-        f.addView(iv, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
-        f.setOnClickListener { feedback.tick(prefs); onClick() }
-        f.layoutParams = LinearLayout.LayoutParams(0, MATCH, 1f)
-        return f
+        col.addView(iv, LinearLayout.LayoutParams(dp(if (builtLand) 32 else 26), dp(if (builtLand) 32 else 26)))
+        if (!builtLand) col.addView(TextView(this).apply {
+            text = label
+            textSize = 9.5f
+            setTextColor(skin.modText)
+            gravity = Gravity.CENTER
+            isSingleLine = true
+        }, LinearLayout.LayoutParams(WRAP, WRAP))
+        col.setOnClickListener { feedback.tick(prefs); onClick() }
+        col.layoutParams = LinearLayout.LayoutParams(0, MATCH, 1f)
+        return col
     }
 
     private fun buildStrip(): LinearLayout {
@@ -399,7 +408,15 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
             if (prefs.doubleSpace && now - lastSpaceAt < 650 && buf.length >= 2 && buf.last() == ' ' && buf[buf.length - 2].isLetterOrDigit()) {
                 buf.setLength(buf.length - 1)
                 buf.append(". ")
-            } else buf.append(' ')
+            } else {
+                val word = currentWord()
+                val fix = if (prefs.autoCorrect && word.length >= 2) dict.correction(word, prefs.lang) else null
+                if (fix != null && fix != word) {
+                    buf.setLength(buf.length - word.length)
+                    buf.append(fix)
+                } else if (!noLearn && word.length >= 2) dict.learn(word, previousWord(word.length))
+                buf.append(' ')
+            }
             lastSpaceAt = now
             onInternalChanged()
             return
@@ -517,17 +534,22 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     // =====================================================================
     // Contexte, majuscules, suggestions
     // =====================================================================
+    /** Texte juste avant le curseur : dans le champ de l'appli, ou dans la consigne / le traducteur. */
+    private fun textBefore(n: Int): CharSequence? {
+        val buf = internal
+        if (buf != null) return buf.substring(max(0, buf.length - n))
+        return currentInputConnection?.getTextBeforeCursor(n, 0)
+    }
+
     private fun currentWord(): String {
-        val ic = currentInputConnection ?: return ""
-        val before = ic.getTextBeforeCursor(48, 0) ?: return ""
+        val before = textBefore(48) ?: return ""
         var i = before.length
         while (i > 0 && (before[i - 1].isLetter() || before[i - 1] == '-')) i--
         return before.substring(i)
     }
 
     private fun previousWord(skip: Int): String? {
-        val ic = currentInputConnection ?: return null
-        val before = ic.getTextBeforeCursor(80, 0)?.toString() ?: return null
+        val before = textBefore(80)?.toString() ?: return null
         val s = before.dropLast(skip).trimEnd()
         if (s.isEmpty() || !s.last().isLetter()) return null
         var i = s.length
@@ -536,7 +558,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun refreshPrefix() {
-        prefix = if (internal == null) currentWord() else ""
+        prefix = currentWord()
     }
 
     private fun updateShift() {
@@ -576,7 +598,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     private fun updateSuggestions() {
         if (root == null) return
         correctionPreview = null
-        val show = prefs.suggestions && !sensitive && internal == null && aiMode == null && overlay == null
+        val show = prefs.suggestions && !sensitive && overlay == null && (aiMode == null || internal != null)
         if (!show) { setStrip(emptyList()); return }
         val w = currentWord()
         if (w.isEmpty()) {
@@ -606,9 +628,20 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         var s = tv.text.toString()
         if (s.isEmpty()) return
         feedback.tick(prefs)
-        val ic = currentInputConnection ?: return
         val literal = s.startsWith("«") && s.endsWith("»")
         if (literal) s = s.substring(1, s.length - 1)
+        val buf = internal
+        if (buf != null) {
+            val w = currentWord()
+            val prev = previousWord(w.length)
+            buf.setLength(buf.length - w.length)
+            buf.append(s).append(' ')
+            if (!noLearn) dict.learn(s, prev)
+            lastSpaceAt = SystemClock.uptimeMillis()
+            onInternalChanged()
+            return
+        }
+        val ic = currentInputConnection ?: return
         val w = currentWord()
         val prev = previousWord(w.length)
         ic.beginBatchEdit()
@@ -651,7 +684,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         internal = if (mode == Ai.TRANSLATE || mode == Ai.ASSIST) StringBuilder() else null
         buildAiPanel(mode)
         kbHost.visibility = if (internal != null) View.VISIBLE else View.GONE
-        strip.visibility = View.GONE
+        strip.visibility = if (internal != null) View.VISIBLE else View.GONE
         when (mode) {
             Ai.CORRECT -> runOnField(Prompts.correct())
             Ai.REPHRASE -> runOnField(Prompts.rephrase(prefs.tone))
@@ -878,6 +911,15 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     private fun assistChip(key: String) {
         val instr = internal?.toString()?.trim().orEmpty()
         when (key) {
+            "@rephrase", "@correct" -> {
+                // Agit sur le champ ; s'il est vide, sur ce qui est écrit dans la consigne
+                val (field, _) = fieldText()
+                val src = field.ifBlank { instr }
+                if (src.isBlank()) { status("Écrivez d'abord un texte (dans le champ ou ici)."); return }
+                resultFromField = field.isNotBlank()
+                lastAction = { assistChip(key) }
+                runAi(if (key == "@correct") Prompts.correct() else Prompts.rephrase(prefs.tone), Prompts.wrap(src), src)
+            }
             "@reply" -> {
                 val clip = latestClip()
                 if (clip.isBlank()) { status("Copiez d'abord le message reçu (appui long → Copier), puis touchez à nouveau."); return }
@@ -1020,6 +1062,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     private fun onInternalChanged() {
         refreshInternal()
         updateShift()
+        scheduleSuggestions()
         if (aiMode == Ai.TRANSLATE) {
             main.removeCallbacks(liveTranslate)
             if (internal?.isNotBlank() == true) main.postDelayed(liveTranslate, 700)

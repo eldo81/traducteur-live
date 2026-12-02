@@ -110,6 +110,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         var popupSel = 0
         var trackpad = false
         var anchorX = 0f
+        var steps = 0
     }
 
     private val ptrs = LinkedHashMap<Int, Ptr>()
@@ -455,6 +456,11 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 commitChar(p.key)
                 p.handled = true
             }
+            // Espace encore enfoncé pendant qu'on tape la lettre suivante : l'espace passe d'abord
+            if (p.key.type == KType.SPACE && !p.handled && !p.trackpad) {
+                listener.onSpace()
+                p.handled = true
+            }
         }
         cancelLong()
         val k = keyAt(x, y) ?: return
@@ -470,7 +476,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 uiHandler.postDelayed(repeatRun, 420L)
             }
             KType.SHIFT -> shiftTap()
-            KType.SPACE -> scheduleLong(p, 450L)
             KType.EMOJI -> scheduleLong(p, 450L)
             else -> {}
         }
@@ -489,13 +494,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 if (s != p.popupSel) { p.popupSel = s; listener.onTick(); invalidateAll() }
             }
             k.type == KType.SPACE -> {
-                if (!p.trackpad && abs(x - p.downX) > dp(14f)) startTrackpad(p, x)
+                // Trackpad seulement sur un vrai glissé horizontal (pas sur un appui un peu long ou un léger glissement)
+                if (!p.trackpad && !p.handled && abs(x - p.downX) > dp(28f) && abs(x - p.downX) > abs(y - p.downY) * 1.5f) startTrackpad(p, x)
                 if (p.trackpad) {
                     val step = dp(10f)
                     val n = ((x - p.anchorX) / step).toInt()
                     if (n != 0) {
                         listener.onCursorMove(n)
                         listener.onTick()
+                        p.steps += abs(n)
                         p.anchorX += n * step
                     }
                 }
@@ -520,6 +527,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             uiHandler.removeCallbacks(repeatRun)
             repeatPtr = null
         }
+        // Glissé sur l'espace sans déplacement réel du curseur : c'était bien un espace
+        if (p.key.type == KType.SPACE && p.trackpad && p.steps == 0) listener.onSpace()
         if (!p.handled) {
             val k = p.key
             when (k.type) {
@@ -563,7 +572,6 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         if (!ptrs.containsValue(p) || p.handled) return
         val k = p.key
         when (k.type) {
-            KType.SPACE -> { startTrackpad(p, p.lastX); invalidateAll(); return }
             KType.EMOJI -> { p.handled = true; listener.onEmojiLongPress(); invalidateAll(); return }
             else -> {}
         }

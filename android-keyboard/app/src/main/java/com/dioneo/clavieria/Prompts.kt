@@ -46,6 +46,8 @@ object Prompts {
 
     /** Raccourcis de l'assistant (la clé commence par « @ » = action, pas une sélection). */
     val ASSIST = listOf(
+        "@rephrase" to "✎ Réécrire",
+        "@correct" to "✓ Corriger",
         "@reply" to "↩︎ Répondre au message copié",
         "@short" to "Plus court",
         "@long" to "Plus détaillé",
