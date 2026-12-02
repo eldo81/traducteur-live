@@ -682,6 +682,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         insertWhenDone = false
         lastAction = null
         internal = if (mode == Ai.TRANSLATE || mode == Ai.ASSIST) StringBuilder() else null
+        kb.trackpadEnabled = internal == null
         buildAiPanel(mode)
         kbHost.visibility = if (internal != null) View.VISIBLE else View.GONE
         strip.visibility = if (internal != null) View.VISIBLE else View.GONE
@@ -717,6 +718,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
             panelHost.visibility = View.GONE
             kbHost.visibility = View.VISIBLE
             strip.visibility = if (numberField) View.GONE else View.VISIBLE
+            kb.trackpadEnabled = true
             kb.setShift(Shift.OFF)
             refreshPrefix()
             updateShift()
@@ -1060,6 +1062,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun onInternalChanged() {
+        kb.trackpadEnabled = false
         refreshInternal()
         updateShift()
         scheduleSuggestions()

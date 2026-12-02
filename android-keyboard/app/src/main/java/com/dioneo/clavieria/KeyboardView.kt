@@ -58,6 +58,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     var enterAccent = false
         set(v) { field = v; invalidate() }
     var smartTouch = true
+    /** Glisser sur l'espace pour déplacer le curseur (désactivé dans la consigne IA). */
+    var trackpadEnabled = true
     /** Paysage : touches plus basses pour laisser voir le texte. */
     var compact = false
         set(v) { field = v; requestLayout() }
@@ -495,7 +497,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             }
             k.type == KType.SPACE -> {
                 // Trackpad seulement sur un vrai glissé horizontal (pas sur un appui un peu long ou un léger glissement)
-                if (!p.trackpad && !p.handled && abs(x - p.downX) > dp(28f) && abs(x - p.downX) > abs(y - p.downY) * 1.5f) startTrackpad(p, x)
+                if (trackpadEnabled && !p.trackpad && !p.handled && abs(x - p.downX) > dp(28f) && abs(x - p.downX) > abs(y - p.downY) * 1.5f) startTrackpad(p, x)
                 if (p.trackpad) {
                     val step = dp(10f)
                     val n = ((x - p.anchorX) / step).toInt()
