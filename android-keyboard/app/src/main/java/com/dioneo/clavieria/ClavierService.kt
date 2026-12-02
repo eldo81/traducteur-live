@@ -138,7 +138,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
             clipToPadding = false
         }
         toolbar = buildToolbar()
-        r.addView(toolbar, LinearLayout.LayoutParams(MATCH, dp(if (builtLand) 36 else 52)))
+        r.addView(toolbar, LinearLayout.LayoutParams(MATCH, dp(if (builtLand) 36 else 46)))
         panelHost = FrameLayout(this).apply { visibility = View.GONE; setBackgroundColor(skin.panel) }
         r.addView(panelHost, LinearLayout.LayoutParams(MATCH, WRAP))
         strip = buildStrip()
@@ -257,11 +257,11 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         val iv = ImageView(this).apply {
             setImageResource(icon)
             imageTintList = ColorStateList.valueOf(skin.modText)
-            val pad = dp(if (builtLand) 6 else 3)
+            val pad = dp(6)
             setPadding(pad, pad, pad, pad)
         }
-        col.addView(iv, LinearLayout.LayoutParams(dp(if (builtLand) 32 else 26), dp(if (builtLand) 32 else 26)))
-        if (!builtLand) col.addView(TextView(this).apply {
+        col.addView(iv, LinearLayout.LayoutParams(dp(34), dp(34)))
+        if (false) col.addView(TextView(this).apply {
             text = label
             textSize = 9.5f
             setTextColor(skin.modText)
@@ -598,7 +598,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     private fun updateSuggestions() {
         if (root == null) return
         correctionPreview = null
-        val show = prefs.suggestions && !sensitive && overlay == null && (aiMode == null || internal != null)
+        val show = prefs.suggestions && !sensitive && overlay == null && (aiMode == null || typing(aiMode))
         if (!show) { setStrip(emptyList()); return }
         val w = currentWord()
         if (w.isEmpty()) {
@@ -681,20 +681,19 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         aiBusy = false
         insertWhenDone = false
         lastAction = null
-        internal = if (mode == Ai.TRANSLATE || mode == Ai.ASSIST) StringBuilder() else null
-        kb.trackpadEnabled = internal == null
+        // On tape directement dans le champ de l'appli, avec le clavier normal (plus de zone de saisie séparée)
+        internal = null
+        kb.trackpadEnabled = true
         buildAiPanel(mode)
-        kbHost.visibility = if (internal != null) View.VISIBLE else View.GONE
-        strip.visibility = if (internal != null) View.VISIBLE else View.GONE
+        kbHost.visibility = if (typing(mode)) View.VISIBLE else View.GONE
+        strip.visibility = if (typing(mode)) View.VISIBLE else View.GONE
         when (mode) {
             Ai.CORRECT -> runOnField(Prompts.correct())
             Ai.REPHRASE -> runOnField(Prompts.rephrase(prefs.tone))
             Ai.SUMMARY -> runOnField(Prompts.summary(prefs.summary))
-            Ai.TRANSLATE -> status(
-                if (fieldText().first.isNotBlank()) "Tapez ici pour traduire en direct, ou touchez « Traduire le champ »."
-                else "Tapez votre texte : la traduction s'affiche en direct. ↵ = insérer."
-            )
-            Ai.ASSIST -> status("Écrivez une consigne, ex. « réponds que je confirme le RDV de jeudi 10 h », puis ↵.")
+            Ai.TRANSLATE -> if (fieldText().first.isNotBlank()) runOnField(Prompts.translate(prefs.target))
+                else status("Tapez votre texte dans le champ, puis touchez « Traduire ».")
+            Ai.ASSIST -> status("Tapez votre consigne dans le champ (ex. « réponds que je confirme le RDV de jeudi 10 h »), puis « Générer ✦ » : le texte remplacera la consigne.")
         }
         kb.setShift(Shift.OFF)
         updateShift()
@@ -764,7 +763,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         val chips: List<Pair<String, String>> = when (mode) {
             Ai.REPHRASE -> Prompts.TONES.map { it.key to it.value }
             Ai.SUMMARY -> Prompts.SUMMARIES.map { it.key to it.value }
-            Ai.TRANSLATE -> listOf("@field" to "⇪ Traduire le champ") + Prompts.LANGS.map { it.code to it.label }
+            Ai.TRANSLATE -> Prompts.LANGS.map { it.code to it.label }
             Ai.ASSIST -> Prompts.ASSIST
             Ai.CORRECT -> emptyList()
         }
@@ -793,7 +792,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
             setTextIsSelectable(false)
         }
         sc.addView(resultBox)
-        col.addView(sc, LinearLayout.LayoutParams(MATCH, dp(if (builtLand) (if (internal != null) 48 else 96) else if (internal != null) 78 else 176)))
+        col.addView(sc, LinearLayout.LayoutParams(MATCH, dp(if (builtLand) (if (typing(mode)) 48 else 96) else if (typing(mode)) 78 else 176)))
         statusBox = TextView(this).apply {
             textSize = 12.5f
             setTextColor(skin.hint)
@@ -836,18 +835,14 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         return hs
     }
 
+    /** Modes où l'on continue à taper dans le champ pendant que le panneau est ouvert. */
+    private fun typing(mode: Ai?) = mode == Ai.TRANSLATE || mode == Ai.ASSIST
+
     private fun onChip(mode: Ai, key: String) {
         when (mode) {
             Ai.REPHRASE -> { prefs.tone = key; runOnField(Prompts.rephrase(key)) }
             Ai.SUMMARY -> { prefs.summary = key; runOnField(Prompts.summary(key)) }
-            Ai.TRANSLATE -> when {
-                key == "@field" -> runOnField(Prompts.translate(prefs.target))
-                else -> {
-                    prefs.target = key
-                    if (internal?.isNotBlank() == true) translateBuffer()
-                    else if (resultFromField) runOnField(Prompts.translate(key))
-                }
-            }
+            Ai.TRANSLATE -> { prefs.target = key; runOnField(Prompts.translate(key)) }
             Ai.ASSIST -> assistChip(key)
             else -> {}
         }
@@ -898,20 +893,16 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun generateAssist() {
-        val instr = internal?.toString()?.trim().orEmpty()
-        if (instr.isEmpty()) { status("Écrivez d'abord une consigne."); return }
-        val ctx = fieldText().first.trim()
-        val user = buildString {
-            append("Consigne : ").append(instr)
-            if (ctx.isNotEmpty()) append("\n\nTexte déjà présent dans le champ (contexte) :\n").append(ctx.take(4000))
-        }
-        resultFromField = false
+        val instr = fieldText().first.trim()
+        if (instr.isEmpty()) { status("Tapez d'abord votre consigne dans le champ, puis « Générer ✦ »."); return }
+        val user = "Consigne : $instr"
+        resultFromField = true
         lastAction = { generateAssist() }
         runAi(Prompts.ASSISTANT, user, instr)
     }
 
     private fun assistChip(key: String) {
-        val instr = internal?.toString()?.trim().orEmpty()
+        val instr = ""
         when (key) {
             "@rephrase", "@correct" -> {
                 // Agit sur le champ ; s'il est vide, sur ce qui est écrit dans la consigne
@@ -925,8 +916,10 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
             "@reply" -> {
                 val clip = latestClip()
                 if (clip.isBlank()) { status("Copiez d'abord le message reçu (appui long → Copier), puis touchez à nouveau."); return }
-                val user = "Message reçu :\n" + Prompts.wrap(clip) + "\n\nMon intention : " + instr.ifEmpty { "réponse naturelle, adaptée et concise" }
-                resultFromField = false
+                // Ce qui est tapé dans le champ sert d'intention ; la réponse le remplace
+                val intent = fieldText().first.trim()
+                val user = "Message reçu :\n" + Prompts.wrap(clip) + "\n\nMon intention : " + intent.ifEmpty { "réponse naturelle, adaptée et concise" }
+                resultFromField = intent.isNotEmpty()
                 lastAction = { assistChip(key) }
                 runAi(Prompts.REPLY, user, clip)
             }
@@ -1012,7 +1005,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         } else if (aiMode == Ai.ASSIST) {
             row.addView(pill("Générer ✦", true) { generateAssist() }, lp())
         } else if (aiMode == Ai.TRANSLATE) {
-            row.addView(pill("Traduire", true) { if (internal?.isNotBlank() == true) translateBuffer() else runOnField(Prompts.translate(prefs.target)) }, lp())
+            row.addView(pill("Traduire", true) { runOnField(Prompts.translate(prefs.target)) }, lp())
         } else if (lastAction != null) {
             row.addView(pill("↻ Réessayer", true) { lastAction?.invoke() }, lp())
         }
@@ -1046,7 +1039,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun afterApply(msg: String) {
-        if (aiMode == Ai.TRANSLATE || aiMode == Ai.ASSIST) {
+        if (false) {
             internal?.setLength(0)
             resultText = ""
             resultSource = ""
