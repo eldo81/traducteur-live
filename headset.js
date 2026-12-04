@@ -17,9 +17,17 @@ const Headset = (() => {
   let monitorEl = null;     // voix originale de l'interlocuteur en fond
   let meterCtx = null, meterRaf = 0;
 
-  const supported = () =>
-    typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype &&
-    !!(navigator.mediaDevices && navigator.mediaDevices.enumerateDevices);
+  /** Mode Oreillettes Bluetooth (JM19…) : même moteur à deux canaux, version Android / face à face. */
+  const buds = () => S.settings.output === 'buds';
+  /** Oreillettes en « partagé » : une oreillette chacun (gauche/droite) ; sinon tout pour moi + écran retourné. */
+  const budsShared = () => buds() && S.settings.budsLayout === 'shared';
+  let budsCtx = null;        // AudioContext de répartition gauche / droite
+  let paused = false;        // pause commandée depuis les oreillettes
+
+  const supported = () => buds()
+    ? !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext))
+    : typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype &&
+      !!(navigator.mediaDevices && navigator.mediaDevices.enumerateDevices);
 
   /* ---------------------------------------------------------------
    * Périphériques audio
@@ -162,11 +170,11 @@ const Headset = (() => {
    * ------------------------------------------------------------- */
   async function start(mode) {
     if (!supported()) {
-      toast('Mode Écouteurs : utilisez Chrome ou Edge sur ordinateur (Réglages → Sortie audio).', true);
+      toast(buds() ? 'Ce navigateur ne gère pas l’audio nécessaire : utilisez Chrome à jour.' : 'Mode Écouteurs : utilisez Chrome ou Edge sur ordinateur (Réglages → Sortie audio).', true);
       return;
     }
     const s = S.settings;
-    if (!s.hsCallIn || !s.hsMicIn || !s.hsCallOut || !s.hsEarOut) {
+    if (!buds() && (!s.hsCallIn || !s.hsMicIn || !s.hsCallOut || !s.hsEarOut)) {
       openSettings();
       toast('Choisissez les périphériques du mode Écouteurs, puis Enregistrer.', true);
       return;
@@ -177,7 +185,16 @@ const Headset = (() => {
     S.mode = mode;
     renderModeButtons();
     el.stop.disabled = false;
-    el.liveDir.textContent = mode === 'auto' ? 'Écouteurs — deux sens simultanés' : (mode === 'listen' ? 'Anglais → Français (écouteurs)' : 'Français → Anglais (vers l’appel)');
+    el.liveDir.textContent = buds()
+      ? (mode === 'auto' ? 'Oreillettes — face à face, deux sens' : dirLabel(mode) + ' (oreillettes)')
+      : mode === 'auto' ? 'Écouteurs — deux sens simultanés' : (mode === 'listen' ? dirLabel('listen') + ' (écouteurs)' : dirLabel('speak') + ' (vers l’appel)');
+    if (buds()) {
+      // Créé pendant le geste (appui sur le bouton) : sinon Android le laisse muet
+      if (!budsCtx) budsCtx = new (window.AudioContext || window.webkitAudioContext)();
+      budsCtx.resume().catch(() => {});
+      paused = false;
+      Buttons.enable();
+    }
 
     // Ferme les canaux qui ne servent plus, ouvre ceux qui manquent
     Object.keys(channels).forEach((k) => { if (!want.includes(k)) closeChannel(k); });
@@ -193,7 +210,7 @@ const Headset = (() => {
       await requestWakeLock();
       if (S.mode !== mode) return;
       if (!S.usage.startedAt) S.usage.startedAt = Date.now();
-      setStatus('on', 'Écouteurs — ' + labelMode(mode) + (want.length === 2 ? ' (2 sens)' : ''));
+      setStatus('on', (buds() ? 'Oreillettes — ' : 'Écouteurs — ') + labelMode(mode) + (want.length === 2 ? ' (2 sens)' : ''));
     } catch (err) {
       if (err.aborted) return;
       console.error(err);
@@ -206,6 +223,17 @@ const Headset = (() => {
     Object.keys(channels).forEach(closeChannel);
     stopMonitor();
     stopMeter();
+    Buttons.disable();
+    paused = false;
+    if (budsCtx) { budsCtx.close().catch(() => {}); budsCtx = null; }
+  }
+
+  /** Pause / reprise depuis les oreillettes : micro coupé sur les deux canaux, connexion gardée. */
+  function setPaused(on) {
+    paused = !!on;
+    Object.values(channels).forEach((ch) => { if (ch.stream) ch.stream.getAudioTracks().forEach((t) => { t.enabled = !paused; }); });
+    el.mic.classList.toggle('muted', paused);
+    if (S.mode) setStatus(paused ? 'connecting' : 'on', paused ? 'Oreillettes — en pause (toucher l’oreillette pour reprendre)' : 'Oreillettes — ' + labelMode(S.mode));
   }
   function stopMonitor() {
     if (monitorEl) { monitorEl.srcObject = null; monitorEl.remove(); monitorEl = null; }
@@ -218,9 +246,9 @@ const Headset = (() => {
    * ------------------------------------------------------------- */
   function openChannel(dir) {
     const ch = {
-      dir, pc: null, dc: null, stream: null, audio: null, ready: null,
+      dir, pc: null, dc: null, stream: null, audio: null, ready: null, node: null,
       entries: new Map(), respToEntry: new Map(), pending: [], serverItems: [],
-      silenced: new Set(), gen: S.gen,
+      silenced: new Set(), typed: [], gen: S.gen,
     };
     channels[dir] = ch;
     // Promesse partagée : un second démarrage attend ce canal au lieu de le dupliquer
@@ -239,25 +267,31 @@ const Headset = (() => {
     };
 
     // Entrée : son de l'appel (numérique, pas de traitement) ou votre micro (traité)
-    const fromCall = dir === 'listen';
+    const fromCall = dir === 'listen' && !buds();
+    const deviceId = buds() ? (s.budsMic ? { ideal: s.budsMic } : undefined) : { exact: fromCall ? s.hsCallIn : s.hsMicIn };
     ch.stream = await navigator.mediaDevices.getUserMedia({
       audio: {
-        deviceId: { exact: fromCall ? s.hsCallIn : s.hsMicIn },
+        ...(deviceId ? { deviceId } : {}),
         echoCancellation: !fromCall, noiseSuppression: !fromCall, autoGainControl: !fromCall, channelCount: 1,
       },
     });
+    if (paused) ch.stream.getAudioTracks().forEach((t) => { t.enabled = false; });
     try { alive(); } catch (e) { ch.stream.getTracks().forEach((t) => t.stop()); throw e; }
 
     // Sortie : vos écouteurs (FR) ou le câble vers l'appel (EN)
     ch.audio = new Audio();
     ch.audio.autoplay = true;
-    const sink = fromCall ? s.hsEarOut : s.hsCallOut;
+    const sink = buds() ? '' : fromCall ? s.hsEarOut : s.hsCallOut;
     if (sink) { try { await ch.audio.setSinkId(sink); } catch (e) { console.warn('setSinkId', e); toast('Sortie audio introuvable : vérifiez les Réglages.', true); } }
     alive();
 
     const pc = new RTCPeerConnection();
     ch.pc = pc;
-    pc.ontrack = (e) => { ch.audio.srcObject = e.streams[0]; ch.audio.play().catch(() => {}); };
+    pc.ontrack = (e) => {
+      ch.audio.srcObject = e.streams[0];
+      if (buds()) routeBuds(ch, e.streams[0]);
+      ch.audio.play().catch(() => {});
+    };
     pc.addTrack(ch.stream.getAudioTracks()[0], ch.stream);
     pc.onconnectionstatechange = () => {
       if (channels[dir] !== ch) return;
@@ -303,13 +337,27 @@ const Headset = (() => {
   function channelSession(dir) {
     const base = buildSession(dir);
     const s = S.settings;
+    if (buds()) {
+      // Téléphone posé entre les deux personnes : micro « lointain » pour les deux canaux
+      base.audio.input.noise_reduction = { type: s.budsMic && /bluetooth|headset|casque|oreill/i.test(s.budsMicLabel || '') ? 'near_field' : 'far_field' };
+      if (dir === 'listen') {
+        base.output_modalities = ['audio'];
+        base.instructions = baseInstructions() + '\n' + modeInstructions('listen') + '\nThe listener hears you in an earbud.';
+      } else {
+        // Partagé : l'interlocuteur entend dans son oreillette ; sinon il lit l'écran retourné
+        base.output_modalities = budsShared() ? ['audio'] : ['text'];
+        base.instructions = baseInstructions() + '\n' + modeInstructions('speak') +
+          '\nThe listener hears you in an earbud.' + (budsShared() ? (ACCENTS[s.accent] || '') : '');
+      }
+      return base;
+    }
     if (dir === 'listen') {
       base.output_modalities = s.hsHearFr ? ['audio'] : ['text'];
-      base.instructions = BASE_INSTRUCTIONS + '\n' + MODE_INSTRUCTIONS.listen;
+      base.instructions = baseInstructions() + '\n' + modeInstructions('listen');
       delete base.audio.input.noise_reduction; // signal numérique propre venant du câble : pas de filtrage
     } else {
       base.output_modalities = ['audio'];
-      base.instructions = BASE_INSTRUCTIONS + '\n' + MODE_INSTRUCTIONS.speak +
+      base.instructions = baseInstructions() + '\n' + modeInstructions('speak') +
         '\nThe listener hears you through a phone or video call.' + (ACCENTS[s.accent] || '');
       base.audio.input.noise_reduction = { type: 'near_field' }; // micro proche de la bouche
     }
@@ -327,6 +375,7 @@ const Headset = (() => {
     try { ch.dc && ch.dc.close(); } catch {}
     try { ch.pc && ch.pc.close(); } catch {}
     if (ch.stream) ch.stream.getTracks().forEach((t) => t.stop());
+    if (ch.node) { try { ch.node.disconnect(); } catch {} ch.node = null; }
     if (ch.audio) { ch.audio.srcObject = null; }
   }
 
@@ -338,7 +387,7 @@ const Headset = (() => {
   function entryOf(ch, itemId) {
     let e = ch.entries.get(itemId);
     if (!e) {
-      e = { id: ch.dir[0] + '_' + itemId, t: Date.now(), mode: ch.dir, src: '', dst: '', dir: ch.dir === 'listen' ? 'EN→FR' : 'FR→EN' };
+      e = { id: ch.dir[0] + '_' + itemId, t: Date.now(), mode: ch.dir, src: '', dst: '', dir: dirOf(ch.dir === 'listen' ? 'in' : 'out') };
       ch.entries.set(itemId, e);
     }
     return e;
@@ -374,6 +423,13 @@ const Headset = (() => {
 
       case 'response.created': {
         const rid = ev.response && ev.response.id;
+        if (isTypedResponse(ev.response)) {
+          const itemId = 'typed_' + rid;
+          ch.respToEntry.set(rid, itemId);
+          const e = entryOf(ch, itemId);
+          e.src = ch.typed.shift() || ''; e.dst = '';
+          break;
+        }
         const itemId = ch.pending.shift() || ('r_' + rid);
         ch.respToEntry.set(rid, itemId);
         entryOf(ch, itemId).dst = '';
@@ -432,6 +488,7 @@ const Headset = (() => {
    * Voix originale en fond (volume 20 %) dans les écouteurs
    * ------------------------------------------------------------- */
   async function startMonitor() {
+    if (buds()) return; // face à face : la voix originale s'entend directement
     const ch = channels.listen;
     if (!S.settings.hsMonitor || !ch || !ch.stream || monitorEl || !S.settings.hsEarOut) return;
     const m = new Audio();
@@ -480,5 +537,76 @@ const Headset = (() => {
     el.micLevel.style.width = '0';
   }
 
-  return { supported, populate, start, stop, isActive, testOutput, testInputs, _channels: channels, _onEvent: onEvent };
+  /** Phrase tapée : traduite et envoyée uniquement vers l'appel (canal Parle). */
+  function sendTyped(text) {
+    const ch = channels.speak;
+    if (!ch || !ch.dc || ch.dc.readyState !== 'open') return false;
+    ch.typed.push(text);
+    const req = typedRequest(text);
+    if (buds() && !budsShared()) req.response.output_modalities = ['text']; // lu à l'écran par l'interlocuteur
+    sendTo(ch, req);
+    return true;
+  }
+
+  /* ---------------------------------------------------------------
+   * Oreillettes : répartition gauche / droite
+   *   partagé : ma langue dans MON oreillette, la sienne dans l'autre
+   *   solo    : ma langue dans les deux oreillettes
+   * Chrome exige que le flux WebRTC soit aussi branché sur un <audio>
+   * (muet) pour que l'AudioContext reçoive le son.
+   * ------------------------------------------------------------- */
+  function routeBuds(ch, stream) {
+    ch.audio.muted = true;
+    try {
+      if (!budsCtx) budsCtx = new (window.AudioContext || window.webkitAudioContext)();
+      budsCtx.resume().catch(() => {});
+      if (ch.node) { try { ch.node.disconnect(); } catch {} }
+      const src = budsCtx.createMediaStreamSource(stream);
+      const mine = S.settings.budsSide === 'right' ? 1 : -1;
+      const pan = budsShared() ? (ch.dir === 'listen' ? mine : -mine) : 0;
+      const p = budsCtx.createStereoPanner();
+      p.pan.value = pan;
+      src.connect(p).connect(budsCtx.destination);
+      ch.node = src;
+    } catch (e) {
+      // Repli : lecture directe (les deux oreillettes entendent tout)
+      console.warn('Répartition oreillettes indisponible', e);
+      ch.audio.muted = false;
+    }
+  }
+
+  /** Test : bip grave dans MON oreillette, puis bip aigu dans celle de l'interlocuteur. */
+  function testBuds() {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume().catch(() => {});
+    const mine = (document.getElementById('setBudsSide').value === 'right') ? 1 : -1;
+    [[0, mine, 440], [0.35, mine, 440], [1.1, -mine, 880], [1.45, -mine, 880]].forEach(([t, pan, f]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain(), p = ctx.createStereoPanner();
+      o.frequency.value = f; g.gain.value = 0.25; p.pan.value = pan;
+      o.connect(g).connect(p).connect(ctx.destination);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.25);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 2500);
+    toast('2 bips graves dans VOTRE oreillette, puis 2 bips aigus dans l’autre. Si tout sonne des deux côtés, Android est passé en son mono : choisissez « Micro du téléphone » dans Micro.', false);
+  }
+
+  /** Liste des micros pour le mode Oreillettes (micro du téléphone conseillé). */
+  async function populateBuds(unlock) {
+    const sel = document.getElementById('setBudsMic');
+    let d;
+    try { d = await listDevices(unlock); } catch (e) { toast('Accès au micro refusé : ' + e.message, true); return; }
+    sel.innerHTML = '';
+    const def = document.createElement('option');
+    def.value = ''; def.textContent = 'Par défaut (choix d’Android)';
+    sel.appendChild(def);
+    d.inputs.filter((x) => x.deviceId && x.deviceId !== 'default').forEach((x, i) => {
+      const o = document.createElement('option');
+      o.value = x.deviceId; o.textContent = x.label || ('Micro ' + (i + 1));
+      sel.appendChild(o);
+    });
+    if (S.settings.budsMic && [...sel.options].some((o) => o.value === S.settings.budsMic)) sel.value = S.settings.budsMic;
+    if (!d.inputs.some((x) => x.label)) toast('Touchez « Détecter les micros » pour afficher leurs noms.');
+  }
+
+  return { supported, populate, start, stop, isActive, testOutput, testInputs, sendTyped, setPaused, isPaused: () => paused, testBuds, populateBuds, buds, _channels: channels, _onEvent: onEvent };
 })();
