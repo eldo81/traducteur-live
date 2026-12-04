@@ -126,6 +126,23 @@ Si vous ne pouvez rien installer d'autre sur le PC, l'extension **Interprète Li
 
 Installation et mode d'emploi : [extension.html](extension.html). Téléchargement : [interprete-live-extension.zip](interprete-live-extension.zip). Code source dans `extension/` ; après une modification, lancez `python3 extension/build.py` pour régénérer `main.js` et le zip.
 
+
+## 4 quater. Oreillettes Bluetooth de traduction (JM19, etc.) — face à face, Android
+
+Pour une rencontre en personne : fournisseur, client, salon, voyage. Les oreillettes JM19 vendues avec l'app *TransKit* sont des oreillettes Bluetooth standard : la traduction se fait dans l'application du téléphone, pas dans les oreillettes. Traducteur Live les utilise donc **sans rien modifier**. Elles restent 100 % fonctionnelles avec TransKit. Il suffit de ne pas lancer les deux applications en même temps, car elles se disputeraient le micro.
+
+Activation : Réglages → **Sortie audio → Oreillettes Bluetooth** → Enregistrer → **Auto**.
+
+| Disposition | Fonctionnement | Coût |
+|---|---|---|
+| **Je porte les oreillettes** (par défaut) | Vous entendez la traduction dans votre langue. L'interlocuteur lit la traduction de vos phrases **à l'écran, affichée à l'envers** pour qu'il la lise en face de vous. | ≈ 1 session audio + 1 session texte |
+| **Une oreillette chacun** | Gauche pour vous, droite pour lui (ou l'inverse). Chacun entend uniquement sa langue. | ≈ 2 sessions audio |
+
+- **Micro** : posez le téléphone à plat entre vous deux et choisissez son micro. Le micro d'une oreillette capte mal la personne d'en face, et Android passe alors souvent les oreillettes en son mono : les deux langues arrivent dans les deux oreilles.
+- **Test gauche / droite** : 2 bips graves dans votre oreillette, puis 2 aigus dans l'autre. Si tout sonne des deux côtés, Android est en mono : changez de micro.
+- **Commandes tactiles** : 1 appui = pause, 2 appuis = « Pouvez-vous répéter plus lentement ? » prononcé traduit (2ᵉ phrase rapide), 3 appuis = Stop. Selon le modèle, la correspondance peut varier : le bouton *Test des appuis* affiche la commande reçue. Elles ne fonctionnent que si l'écran de Traducteur Live est ouvert.
+- Ce mode ne traduit **pas** les appels WhatsApp passés sur le même téléphone, car Android réserve le micro à l'appel. Pour les appels, voir le mode Écouteurs + PC (§ 4 bis).
+
 ## 5. Réglages disponibles
 
 | Réglage | Effet |
@@ -151,7 +168,8 @@ Installation et mode d'emploi : [extension.html](extension.html). Téléchargeme
 index.html      Interface (3 modes, Stop, historique, réglages)
 style.css       Thème sombre, mobile d'abord
 app.js          Moteur : WebRTC Realtime, modes, anti-écho, historique, export, Wake Lock
-headset.js      Mode Écouteurs + PC : deux canaux simultanés, choix des entrées/sorties audio
+headset.js      Moteur à deux canaux : mode Écouteurs + PC et mode Oreillettes Bluetooth (face à face)
+buttons.js      Commandes tactiles des oreillettes (Media Session)
 casque.html     Guide d'installation des câbles audio virtuels
 sw.js           Service worker (cache de l'interface ; l'API n'est jamais mise en cache)
 manifest.json   Manifeste PWA (installable)
@@ -159,7 +177,7 @@ icons/          Icônes de l'application
 .nojekyll       Désactive le traitement Jekyll de GitHub Pages
 ```
 
-Après une modification du code, incrémentez `VERSION` dans `sw.js` (actuellement `tl-v1.8.0`) pour que les appareils déjà installés récupèrent la nouvelle version.
+Après une modification du code, incrémentez `VERSION` dans `sw.js` (actuellement `tl-v1.9.0`) pour que les appareils déjà installés récupèrent la nouvelle version.
 
 ## 7. Dépannage
 

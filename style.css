@@ -252,3 +252,17 @@ dialog textarea {
   max-height: 60dvh; overflow-y: auto;
 }
 #summaryDlg .dialog-actions { flex-wrap: wrap; }
+
+/* ===== Face à face (mode Oreillettes) : panneau retourné pour l'interlocuteur ===== */
+.guest {
+  flex: 0 1 auto; min-height: 0; max-height: 30dvh; overflow: hidden;
+  transform: rotate(180deg);
+  padding: 12px 16px; background: #1d1630; border-bottom: 2px solid var(--auto);
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 4px;
+}
+.guest[hidden] { display: none; }
+.guest-lang { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #c9b0ff; }
+.guest-src { font-size: 13px; color: var(--muted); max-height: 2.8em; overflow: hidden; }
+.guest-dst { font-size: calc(var(--fs) * .85); font-weight: 600; line-height: 1.25; overflow-y: auto; }
+body.facing .live { max-height: 30dvh; }
+#budsSideWrap[hidden] { display: none; }

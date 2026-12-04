@@ -32,6 +32,13 @@
     </div>
   </header>
 
+  <!-- ===== Face à face : traduction pour l'interlocuteur, affichée à l'envers ===== -->
+  <section id="guestPanel" class="guest" aria-live="polite" hidden>
+    <div class="guest-lang" id="guestLang"></div>
+    <div id="guestSrc" class="guest-src"></div>
+    <div id="guestDst" class="guest-dst">…</div>
+  </section>
+
   <!-- ===== Sous-titre en direct ===== -->
   <section class="live" aria-live="polite">
     <div id="liveDir" class="live-dir">—</div>
@@ -129,10 +136,37 @@
       <label>Sortie audio
         <select id="setOutput">
           <option value="speaker">Haut-parleur — appareil posé à côté du téléphone d'appel</option>
+          <option value="buds">Oreillettes Bluetooth (JM19…) — face à face, sur Android</option>
           <option value="headset">Écouteurs + PC — discret, l'interlocuteur n'entend que la traduction</option>
         </select>
       </label>
       <small>Meet, Teams ou Zoom dans Chrome sans rien installer d'autre : <a href="extension.html" target="_blank" rel="noopener" class="hs-guide">extension Interprète Live ↗</a></small>
+      <div id="budsBlock" class="hs-block" hidden>
+        <small>Pour une rencontre en personne (fournisseur, client, voyage). Les oreillettes restent utilisables avec leur application d'origine : ne lancez simplement pas les deux applications en même temps.</small>
+        <label>Disposition
+          <select id="setBudsLayout">
+            <option value="solo">Je porte les oreillettes — l'interlocuteur lit la traduction à l'écran</option>
+            <option value="shared">Une oreillette chacun — chacun entend sa langue</option>
+          </select>
+        </label>
+        <label id="budsSideWrap">Mon oreillette
+          <select id="setBudsSide">
+            <option value="left">Gauche (L) — je donne la droite à l'interlocuteur</option>
+            <option value="right">Droite (R) — je donne la gauche à l'interlocuteur</option>
+          </select>
+        </label>
+        <label>Micro
+          <select id="setBudsMic"><option value="">Par défaut (choix d'Android)</option></select>
+          <small>Conseillé : micro du téléphone, posé à plat entre vous deux. Le micro d'une oreillette capte mal la personne d'en face et fait souvent passer le son en mono.</small>
+        </label>
+        <label class="check"><input type="checkbox" id="setBudsButtons"> Commandes tactiles : 1 appui = pause, 2 = « répétez plus lentement », 3 = stop</label>
+        <div class="hs-tests">
+          <span class="hs-tests-title">Tester sans traduction</span>
+          <button type="button" id="btnDetectBudsMic" class="small-btn">🎤 Détecter les micros</button>
+          <button type="button" id="btnTestBuds" class="small-btn">🎧 Test gauche / droite</button>
+          <button type="button" id="btnTestButtons" class="small-btn">👆 Test des appuis (20 s)</button>
+        </div>
+      </div>
       <div id="headsetBlock" class="hs-block" hidden>
         <small id="hsSupport"></small>
         <button type="button" id="btnDetectDevices" class="small-btn">Détecter les périphériques audio</button>
@@ -260,6 +294,7 @@
 
   <div id="toast" class="toast" role="status"></div>
 
+  <script src="buttons.js"></script>
   <script src="headset.js"></script>
   <script src="app.js"></script>
 </body>

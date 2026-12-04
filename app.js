@@ -43,6 +43,11 @@ const DEFAULTS = {
   glossary: '',            // une ligne par terme : « terme = traduction » ou « Nom propre »
   phrases: '',             // phrases rapides (vide = liste par défaut)
   summaryModel: 'gpt-5-mini',
+  // Mode Oreillettes Bluetooth (JM19…) — face à face, Android
+  budsLayout: 'solo',      // 'solo' : je porte les oreillettes, l'interlocuteur lit l'écran · 'shared' : une oreillette chacun
+  budsSide: 'left',        // mon oreillette en mode partagé
+  budsMic: '', budsMicLabel: '',
+  budsButtons: true,       // commandes tactiles (pause, répéter, stop)
 };
 
 /* ---------------------------------------------------------------------
@@ -481,7 +486,7 @@ async function startMode(mode) {
   if (S.connecting) return;
   if (S.mode === mode) return;
   // Mode Écouteurs + PC : deux canaux indépendants gérés par headset.js
-  if (S.settings.output === 'headset') return Headset.start(mode);
+  if (S.settings.output === 'headset' || S.settings.output === 'buds') return Headset.start(mode);
   const wasConnected = !!S.pc;
   S.mode = mode;
   renderModeButtons();
@@ -871,6 +876,12 @@ function renderModeButtons() {
 }
 function renderLive(e) {
   if (isSilent(e.dst) && !e.src) return;
+  // Face à face : ce que je dis, traduit, s'affiche à l'envers pour l'interlocuteur
+  if (S.settings.output === 'buds' && e.mode === 'speak') {
+    $('guestSrc').textContent = e.src || '';
+    $('guestDst').textContent = isSilent(e.dst) ? '…' : e.dst;
+    return;
+  }
   el.liveSrc.textContent = e.src || '';
   el.liveDst.textContent = isSilent(e.dst) ? '…' : e.dst;
   el.liveDst.scrollTop = el.liveDst.scrollHeight;
@@ -1031,7 +1042,11 @@ function openSettings() {
   $('setGlossary').value = s.glossary || '';
   $('setPhrases').value = s.phrases || '';
   $('setSummaryModel').value = s.summaryModel || '';
+  $('setBudsLayout').value = s.budsLayout;
+  $('setBudsSide').value = s.budsSide;
+  $('setBudsButtons').checked = s.budsButtons;
   toggleHeadsetBlock();
+  if (s.output === 'buds') Headset.populateBuds(false);
   if (s.output === 'headset') Headset.populate(false);
   $('keyResult').textContent = '';
   toggleCustomModel();
@@ -1039,6 +1054,15 @@ function openSettings() {
 }
 function toggleHeadsetBlock() {
   $('headsetBlock').hidden = $('setOutput').value !== 'headset';
+  $('budsBlock').hidden = $('setOutput').value !== 'buds';
+  $('budsSideWrap').hidden = $('setBudsLayout').value !== 'shared';
+}
+/** Face à face : panneau retourné pour l'interlocuteur. */
+function applyFacing() {
+  const on = S.settings.output === 'buds';
+  document.body.classList.toggle('facing', on);
+  $('guestPanel').hidden = !on;
+  $('guestLang').textContent = langFr(theirCode());
 }
 function toggleCustomModel() {
   $('customModelWrap').style.display = $('setModel').value === 'custom' ? '' : 'none';
@@ -1069,7 +1093,13 @@ function readSettingsForm() {
     glossary: $('setGlossary').value.trim(),
     phrases: $('setPhrases').value.trim(),
     summaryModel: $('setSummaryModel').value.trim() || DEFAULTS.summaryModel,
+    budsLayout: $('setBudsLayout').value,
+    budsSide: $('setBudsSide').value,
+    budsMic: $('setBudsMic').value,
+    budsMicLabel: ($('setBudsMic').selectedOptions[0] || {}).textContent || '',
+    budsButtons: $('setBudsButtons').checked,
   });
+  applyFacing();
   if (S.settings.theirLang === S.settings.myLang) toast('Les deux langues sont identiques : la langue de l’interlocuteur a été ajustée.', true);
   renderModeLabels();
   renderPhrases();
@@ -1078,7 +1108,7 @@ function readSettingsForm() {
   applyFontSize();
   // Si connecté : on applique à chaud ce qui peut l'être
   // Mode Écouteurs actif, ou changement de sortie audio : on relance proprement
-  const hsChanged = ['output', 'hsCallIn', 'hsMicIn', 'hsEarOut', 'hsCallOut', 'hsHearFr', 'hsMonitor', 'voice', 'accent', 'model', 'customModel', 'speed', 'vad', 'transcribe', 'myLang', 'theirLang', 'glossary']
+  const hsChanged = ['output', 'hsCallIn', 'hsMicIn', 'hsEarOut', 'hsCallOut', 'hsHearFr', 'hsMonitor', 'voice', 'accent', 'model', 'customModel', 'speed', 'vad', 'transcribe', 'myLang', 'theirLang', 'glossary', 'budsLayout', 'budsSide', 'budsMic', 'budsButtons']
     .some((k) => prev[k] !== S.settings[k]);
   if (S.mode && (Headset.isActive() || prev.output !== S.settings.output) && hsChanged) {
     const m = S.mode;
@@ -1303,6 +1333,7 @@ function populateLangSelects() {
 function init() {
   applyFontSize();
   populateLangSelects();
+  applyFacing();
   renderModeLabels();
   renderPhrases();
   renderHistory();
@@ -1312,8 +1343,16 @@ function init() {
 
   $('btnSettings').addEventListener('click', openSettings);
   $('setModel').addEventListener('change', toggleCustomModel);
-  $('setOutput').addEventListener('change', () => { toggleHeadsetBlock(); if ($('setOutput').value === 'headset') Headset.populate(false); });
+  $('setOutput').addEventListener('change', () => {
+    toggleHeadsetBlock();
+    if ($('setOutput').value === 'headset') Headset.populate(false);
+    if ($('setOutput').value === 'buds') Headset.populateBuds(false);
+  });
   $('btnDetectDevices').addEventListener('click', () => Headset.populate(true));
+  $('btnDetectBudsMic').addEventListener('click', () => Headset.populateBuds(true));
+  $('btnTestBuds').addEventListener('click', () => Headset.testBuds());
+  $('btnTestButtons').addEventListener('click', () => Buttons.test());
+  $('setBudsLayout').addEventListener('change', toggleHeadsetBlock);
   $('btnTestEar').addEventListener('click', () => Headset.testOutput('setHsEarOut'));
   $('btnTestCall').addEventListener('click', () => Headset.testOutput('setHsCallOut'));
   $('btnTestInputs').addEventListener('click', () => Headset.testInputs());
