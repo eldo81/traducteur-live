@@ -144,7 +144,9 @@ NUMBERS & NAMES: copy figures, amounts, currencies, %, dates, quantities, units,
 TERMS (Incoterms always stay as acronym + place: "FOB Shanghai", "CIF Dakar"; EXW FCA FAS FOB CFR CIF CPT CIP DAP DPU DDP). Reference equivalents English ↔ French; for other languages use the standard trade term of the target language and keep the acronyms:
 L/C ↔ lettre de crédit (L/C); SBLC ↔ SBLC; proforma ↔ facture proforma; commercial invoice ↔ facture commerciale; B/L ↔ connaissement (BL); AWB ↔ LTA; certificate of origin ↔ certificat d'origine; packing list ↔ liste de colisage; quote/quotation ↔ devis/cotation; deposit/down payment ↔ acompte; balance ↔ solde; lead time ↔ délai; transit time ↔ temps de transit; MOQ ↔ MOQ; samples ↔ échantillons; TT/wire ↔ virement (TT); escrow ↔ séquestre; customs clearance ↔ dédouanement; duties ↔ droits de douane; freight forwarder ↔ transitaire; demurrage ↔ surestaries; 20'/40' container, FCL, LCL, HS code unchanged.
 
-SILENCE: if the segment is noise, filler ("hmm", "uh", "okay?") or unintelligible, output exactly ${SILENT_MARK} — a single character, with no spoken words. Never say "dot", "point", "silence" or "nothing to translate".${glossaryBlock()}
+SHORT ANSWERS ARE CONTENT: one-word replies are the most important words of a negotiation and must ALWAYS be translated: oui→yes, non→no, d'accord→agreed/OK, merci→thank you, bonjour→hello, peut-être→maybe, exactement→exactly (and the reverse; same for the other languages). Never treat them as filler.
+
+SILENCE: only for pure noise or hesitation sounds with no word ("hmm", "euh", "uh", breathing) or unintelligible audio: output exactly ${SILENT_MARK} — a single character, with no spoken words. Never output a comment instead: never "Ignore that", "Nothing to translate", "No speech", "dot", "point", "silence" or anything in brackets.${glossaryBlock()}
 `.trim();
 }
 
@@ -639,7 +641,7 @@ function onEvent(ev) {
       if (e.suppressed) break;
       e.dst += ev.delta || '';
       // Garde-fous : « rien à traduire » ou écho de sa propre voix → jamais prononcé
-      if (e.dst.trim().startsWith(SILENT_MARK) || (e.dst.length >= 12 && isEcho(e.dst))) {
+      if (e.dst.trim().startsWith(SILENT_MARK) || isJunkOutput(e, false) || (e.dst.length >= 12 && isEcho(e.dst))) {
         suppressResponse(ev.response_id, e);
         break;
       }
@@ -654,7 +656,7 @@ function onEvent(ev) {
       if (e.suppressed) break;
       const full = (ev.text || ev.transcript || e.dst || '').trim();
       e.dst = full;
-      if (isEcho(full)) { suppressResponse(ev.response_id, e); break; }
+      if (isEcho(full) || isJunkOutput(e, true)) { suppressResponse(ev.response_id, e); break; }
       renderLive(e); renderEntry(e);
       break;
     }
@@ -823,6 +825,20 @@ function isSilent(text) {
   const t = (text || '').trim();
   return !t || t === SILENT_MARK || /^[\s.·…\-–—]+$/.test(t);
 }
+/** Réponse parasite du modèle : commentaire (« Ignore that. ») ou phrase recopiée sans traduction. */
+const META_RE = /^(?:ignore(?: (?:that|this|it))?|nothing to translate|no (?:translation|speech)(?: detected)?|rien à traduire|pas de traduction|\[[^\]]*\]|\([^)]*\))[.!]?$/i;
+const normTxt = (x) => (x || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function isJunkOutput(e, final) {
+  const t = (e.dst || '').trim();
+  if (!t) return false;
+  if (META_RE.test(t)) return true;
+  // Phrase recopiée telle quelle (ex. « Bonjour » → « Bonjour ») : ce n'est pas une traduction.
+  // Exceptions : chiffres et termes du glossaire (noms propres gardés tels quels).
+  if (final && e.src && normTxt(t) === normTxt(e.src) && !/\d/.test(t)
+      && !glossaryLines().some((g) => normTxt(g).includes(normTxt(t)))) return true;
+  return false;
+}
+
 function computeDir(e) {
   if (e.mode === 'listen') return dirOf('in');
   if (e.mode === 'speak') return dirOf('out');

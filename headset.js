@@ -394,6 +394,13 @@ const Headset = (() => {
   }
   const entryForResp = (ch, rid) => { const it = ch.respToEntry.get(rid); return it ? ch.entries.get(it) : null; };
 
+  function dropResp(ch, rid, e) {
+    e.suppressed = true;
+    sendTo(ch, { type: 'response.cancel', response_id: rid });
+    sendTo(ch, { type: 'output_audio_buffer.clear' });
+    removeEntryDom(e);
+  }
+
   function onEvent(ch, ev) {
     switch (ev.type) {
       case 'input_audio_buffer.committed':
@@ -417,6 +424,15 @@ const Headset = (() => {
         if (ch.silenced.has(ev.item_id)) break;
         const e = entryOf(ch, ev.item_id);
         e.src = ev.type.endsWith('completed') ? (ev.transcript || e.src || '').trim() : e.src + (ev.delta || '');
+        if (e.suppressed) break;
+        if (ev.type.endsWith('completed') && e.dst && isJunkOutput(e, true)) {
+          // Transcription arrivée après la réponse : la « traduction » était une simple copie
+          e.suppressed = true;
+          removeEntryDom(e);
+          const i = S.history.findIndex((h) => h.id === e.id);
+          if (i >= 0) { S.history.splice(i, 1); saveHistory(); el.histCount.textContent = '(' + S.history.length + ')'; }
+          break;
+        }
         if (e.dst && !isSilent(e.dst)) { renderEntry(e); if (ev.type.endsWith('completed')) persistEntry(e); }
         break;
       }
@@ -441,10 +457,9 @@ const Headset = (() => {
         const e = entryForResp(ch, ev.response_id);
         if (!e || e.suppressed) break;
         e.dst += ev.delta || '';
-        if (e.dst.trim().startsWith(SILENT_MARK)) {
-          // Rien à traduire : on annule pour que rien ne parte vers l'appel / les écouteurs
-          e.suppressed = true;
-          sendTo(ch, { type: 'response.cancel', response_id: ev.response_id });
+        if (e.dst.trim().startsWith(SILENT_MARK) || isJunkOutput(e, false)) {
+          // Rien à traduire ou réponse parasite : on annule et on vide le son déjà parti
+          dropResp(ch, ev.response_id, e);
           break;
         }
         renderLive(e); renderEntry(e);
@@ -456,6 +471,7 @@ const Headset = (() => {
         const e = entryForResp(ch, ev.response_id);
         if (!e || e.suppressed) break;
         e.dst = (ev.text || ev.transcript || e.dst || '').trim();
+        if (isJunkOutput(e, true)) { dropResp(ch, ev.response_id, e); break; }
         renderLive(e); renderEntry(e);
         break;
       }
