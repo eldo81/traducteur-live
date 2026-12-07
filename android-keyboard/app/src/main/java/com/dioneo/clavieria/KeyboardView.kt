@@ -113,6 +113,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         var trackpad = false
         var anchorX = 0f
         var steps = 0
+        val downAt = SystemClock.uptimeMillis()
     }
 
     private val ptrs = LinkedHashMap<Int, Ptr>()
@@ -209,8 +210,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     private fun keyAt(x: Float, yRaw: Float): Key? {
         if (rows.isEmpty()) return null
         // Comme sur iPhone : on vise légèrement au-dessus du point de contact.
-        val y = yRaw - dp(3f)
-        val r = ((y - padTop) / rowH).toInt().coerceIn(0, rows.size - 1)
+        val last = rows.size - 1
+        val rawRow = ((yRaw - padTop) / rowH).toInt().coerceIn(0, last)
+        val y = if (rawRow >= last) yRaw else yRaw - dp(3f)
+        var r = ((y - padTop) / rowH).toInt().coerceIn(0, last)
+        // Barre d'espace : l'espace entre les rangées, juste au-dessus, compte aussi comme espace
+        if (r == last - 1 && (y - padTop) - r * rowH > rowH * 0.86f) {
+            val sp = rows[last].keys.firstOrNull { it.type == KType.SPACE }
+            if (sp != null && x >= sp.rect.left && x <= sp.rect.right) return sp
+        }
         val row = rows[r]
         val k = row.keys.firstOrNull { x >= it.hitLeft && x < it.hitRight }
             ?: row.keys.minByOrNull { abs((it.hitLeft + it.hitRight) / 2 - x) } ?: return null
@@ -446,9 +454,25 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 val i = e.actionIndex
                 up(e.getPointerId(i))
             }
-            MotionEvent.ACTION_CANCEL -> cancelAll()
+            // Le système annule parfois une touche près du bord bas (anti-appui accidentel, gestes de
+            // navigation) : un appui court et franc sur une touche est quand même validé.
+            MotionEvent.ACTION_CANCEL -> rescueThenCancel()
         }
         return true
+    }
+
+    private fun rescueThenCancel() {
+        val now = SystemClock.uptimeMillis()
+        for (p in ptrs.values.toList()) {
+            if (p.handled || p.popup != null || p.trackpad || now - p.downAt > 600) continue
+            when (p.key.type) {
+                KType.SPACE -> listener.onSpace()
+                KType.CHAR -> commitChar(p.key)
+                else -> {}
+            }
+            p.handled = true
+        }
+        cancelAll()
     }
 
     private fun down(id: Int, x: Float, y: Float) {
