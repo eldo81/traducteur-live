@@ -28,11 +28,20 @@ class Dictionary(private val ctx: Context, private val prefs: Prefs) {
     private var bigrams: HashMap<String, HashMap<String, Int>>? = null
     private val neighbours = HashMap<String, Map<Char, Set<Char>>>()
     private var dirty = false
+    private var learnedSinceSave = 0
+
+    /** Vrai quand les deux dictionnaires sont en mémoire : avant, rien ne bloque la frappe. */
+    @Volatile var ready = false
+        private set
 
     /** Charge les deux dictionnaires en arrière-plan (appelé au démarrage du clavier). */
     fun preload() {
-        lex("fr")
-        lex("en")
+        try {
+            lex("fr")
+            lex("en")
+        } finally {
+            ready = true
+        }
     }
 
     fun norm(s: String): String {
@@ -120,6 +129,7 @@ class Dictionary(private val ctx: Context, private val prefs: Prefs) {
     }
 
     fun isKnown(word: String): Boolean {
+        if (!ready) return true
         val w = word.lowercase().replace('’', '\'')
         return lex("fr").known.contains(w) || lex("en").known.contains(w) || userMap().containsKey(w)
     }
@@ -137,6 +147,7 @@ class Dictionary(private val ctx: Context, private val prefs: Prefs) {
 
     /** La saisie `prefix` peut-elle encore devenir un mot connu ? (zone de frappe intelligente) */
     fun hasPrefix(prefix: String, primary: String): Boolean {
+        if (!ready) return true
         val p = norm(prefix)
         if (p.isEmpty()) return true
         for (l in langs(primary)) {
@@ -166,7 +177,7 @@ class Dictionary(private val ctx: Context, private val prefs: Prefs) {
     }
 
     fun suggest(prefix: String, primary: String, n: Int = 3): List<String> {
-        if (prefix.isEmpty()) return emptyList()
+        if (prefix.isEmpty() || !ready) return emptyList()
         val p = norm(prefix)
         val lower = prefix.lowercase()
         val out = LinkedHashSet<String>()
@@ -191,7 +202,7 @@ class Dictionary(private val ctx: Context, private val prefs: Prefs) {
     /** Correction automatique : accents manquants, touche voisine, lettres inversées, lettre oubliée. */
     fun correction(word: String, primary: String): String? {
         val lower = word.lowercase()
-        if (lower.length < 2 || !lower.all { it.isLetter() }) return null
+        if (!ready || lower.length < 2 || !lower.all { it.isLetter() }) return null
         if (userMap().containsKey(lower) || lex(primary).known.contains(lower)) return null
         val n = norm(lower)
         var found: String? = null
@@ -270,9 +281,12 @@ class Dictionary(private val ctx: Context, private val prefs: Prefs) {
             if (b.size > 3000) b.remove(b.keys.first())
         }
         dirty = true
+        // Sauvegarde régulière : rien n'est perdu si Android ferme le clavier en arrière-plan
+        if (++learnedSinceSave >= 20) save()
     }
 
     fun save() {
+        learnedSinceSave = 0
         if (!dirty) return
         val u = JSONObject()
         userMap().forEach { (k, v) -> u.put(k, v) }

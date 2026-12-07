@@ -25,6 +25,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedText
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -66,6 +68,12 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
 
     private var sensitive = false
     private var noLearn = false
+    private var noCorrect = false      // e-mail, lien, identifiant, nom de personne… : pas de correction auto
+    private var noSuggest = false
+    private var rawApostrophe = false  // liens et e-mails : apostrophe droite '
+    private var lastFieldKey = ""
+    private var flashUntil = 0L
+    private var selStart = -1
     private var lastSpaceAt = 0L
     private var autoShift = false
     private var prefix = ""
@@ -167,9 +175,26 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        if (root == null || prefs.theme != builtTheme || prefs.heightPct != builtHeight || landscape != builtLand) setInputView(onCreateInputView())
+        DiagLog.enabled = prefs.diagnostic
+        val rebuild = root == null || prefs.theme != builtTheme || prefs.heightPct != builtHeight || landscape != builtLand
+        if (rebuild) setInputView(onCreateInputView())
         sensitive = isSensitive(info)
         noLearn = sensitive || (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        fieldFlags(info)
+        selStart = info.initialSelStart
+        // Même champ relancé par l'appli (après un envoi, une mise à jour…) : on ne réinitialise rien,
+        // le panneau IA reste ouvert, le mode 123 et l'appui en cours sont conservés.
+        val fieldKey = "${info.packageName}/${info.fieldId}/${info.inputType}"
+        if (!rebuild && restarting && fieldKey == lastFieldKey) {
+            DiagLog.log("champ relancé par l'appli (état conservé)")
+            applyEnterKey(info)
+            lastCorrection = null
+            refreshPrefix()
+            updateShift()
+            scheduleSuggestions()
+            return
+        }
+        lastFieldKey = fieldKey
         kb.smartTouch = prefs.smartTouch
         kb.showPreview = prefs.preview
         if (kb.language != prefs.lang) kb.setLanguage(prefs.lang)
@@ -194,6 +219,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        if (DiagLog.enabled) prefs.sp.edit().putString("diag", DiagLog.dump()).apply()
         if (root != null) {
             kb.cancelAll()
             closePanel()
@@ -204,6 +230,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
 
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selStart = newSelEnd
         if (root == null || internal != null) return
         // Curseur déplacé par l'utilisateur (et non par notre frappe) : on recalcule le contexte.
         if (abs(newSelStart - oldSelStart) > 1 || newSelStart != newSelEnd) {
@@ -318,7 +345,9 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     override fun onKeyDown(type: KType) = feedback.key(type, prefs)
     override fun onTick() = feedback.tick(prefs)
 
-    override fun onText(text: String) {
+    override fun onText(typed: String) {
+        // Liens et e-mails : apostrophe droite (l'apostrophe typographique casserait l'adresse)
+        val text = if (rawApostrophe && typed == "’") "'" else typed
         val buf = internal
         if (buf != null) {
             buf.append(text)
@@ -329,11 +358,13 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         lastCorrection = null
         val c = text[0]
         if (text.length == 1 && !c.isLetterOrDigit() && c != '-' && c != '’' && c != '\'') {
+            // Correction automatique aussi avant la ponctuation (comme sur iPhone)
+            if (c in ".,?!;:") correctBeforeCursor()
             learnCurrent()
             // « ok . » → « ok. » : la ponctuation forte se colle au mot si l'espace vient d'une suggestion
             if (c == '.' || c == ',') {
                 val b = ic.getTextBeforeCursor(2, 0)
-                if (b != null && b.length == 2 && b[1] == ' ' && b[0].isLetterOrDigit() && SystemClock.uptimeMillis() - lastSpaceAt > 0 && autoSpaceAfterPick) {
+                if (b != null && b.length == 2 && b[1] == ' ' && b[0].isLetterOrDigit() && autoSpaceAfterPick) {
                     ic.deleteSurroundingText(1, 0)
                 }
             }
@@ -421,7 +452,8 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
             onInternalChanged()
             return
         }
-        val ic = currentInputConnection ?: return
+        val ic = currentInputConnection
+        if (ic == null) { DiagLog.log("⚠ espace perdu : aucun champ connecté"); return }
         autoSpaceAfterPick = false
         // Double espace → « . » (point + espace + majuscule)
         if (prefs.doubleSpace && now - lastSpaceAt < 650) {
@@ -431,6 +463,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
                 ic.deleteSurroundingText(1, 0)
                 ic.commitText(". ", 1)
                 ic.endBatchEdit()
+                DiagLog.log("double espace → point")
                 lastSpaceAt = 0
                 lastCorrection = null
                 prefix = ""
@@ -443,9 +476,10 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         val word = currentWord()
         val prev = previousWord(word.length)
         // Correction automatique prudente
-        if (prefs.autoCorrect && !noLearn && !sensitive && word.length >= 2) {
+        if (correctable(word)) {
             val fix = dict.correction(word, prefs.lang)
             if (fix != null && fix != word) {
+                DiagLog.log("espace + correction auto")
                 ic.beginBatchEdit()
                 ic.deleteSurroundingText(word.length, 0)
                 ic.commitText("$fix ", 1)
@@ -461,6 +495,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         if (!noLearn && word.length >= 2) dict.learn(word, prev)
         lastCorrection = null
         ic.commitText(" ", 1)
+        DiagLog.log("espace écrit")
         prefix = ""
         updateShift()
         scheduleSuggestions()
@@ -476,6 +511,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
             return
         }
         val ic = currentInputConnection ?: return
+        correctBeforeCursor()
         learnCurrent()
         lastCorrection = null
         prefix = ""
@@ -506,8 +542,15 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
 
     override fun onCursorMove(steps: Int) {
         if (internal != null) return
-        val code = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
-        repeat(abs(steps)) { sendDownUpKeyEvents(code) }
+        val ic = currentInputConnection
+        if (ic != null && selStart >= 0) {
+            // Position directe : marche aussi dans les champs web (où les flèches ne font rien)
+            selStart = max(0, selStart + steps)
+            ic.setSelection(selStart, selStart)
+        } else {
+            val code = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+            repeat(abs(steps)) { sendDownUpKeyEvents(code) }
+        }
         lastCorrection = null
     }
 
@@ -517,6 +560,52 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         if (internal != null || prefix.isEmpty() || !letter[0].isLetter()) return null
         return dict.hasPrefix(prefix + letter, prefs.lang)
     }
+
+    private fun fieldFlags(ei: EditorInfo) {
+        val cls = ei.inputType and InputType.TYPE_MASK_CLASS
+        val v = ei.inputType and InputType.TYPE_MASK_VARIATION
+        val text = cls == InputType.TYPE_CLASS_TEXT
+        val address = text && (v == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            v == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS || v == InputType.TYPE_TEXT_VARIATION_URI)
+        val noSug = (ei.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
+        noSuggest = sensitive || address || noSug
+        noCorrect = noSuggest || (text && (v == InputType.TYPE_TEXT_VARIATION_PERSON_NAME || v == InputType.TYPE_TEXT_VARIATION_FILTER))
+        rawApostrophe = address || sensitive
+    }
+
+    /**
+     * Le mot peut-il être corrigé automatiquement ? Non pour les sigles (FOB, BL), ni pour un mot
+     * à majuscule en milieu de phrase (nom propre : Sall, Ndiaye, Touba…), ni dans les champs spéciaux.
+     */
+    private fun correctable(word: String): Boolean {
+        if (!prefs.autoCorrect || noCorrect || word.length < 2) return false
+        if (word.all { it.isUpperCase() }) return false
+        if (word[0].isUpperCase()) {
+            val before = textBefore(word.length + 40)?.toString() ?: return true
+            val s = before.dropLast(word.length).trimEnd(' ', '\t', '\u00A0')
+            if (s.isNotEmpty() && s.last() !in ".!?…\n") return false
+        }
+        return true
+    }
+
+    /** Corrige le mot juste avant le curseur, avant une ponctuation ou Entrée. */
+    private fun correctBeforeCursor() {
+        if (internal != null) return
+        val ic = currentInputConnection ?: return
+        val word = currentWord()
+        if (!correctable(word)) return
+        val fix = dict.correction(word, prefs.lang) ?: return
+        if (fix == word) return
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(word.length, 0)
+        ic.commitText(fix, 1)
+        ic.endBatchEdit()
+        DiagLog.log("correction auto avant ponctuation / Entrée")
+    }
+
+    private fun extracted(): ExtractedText? = try {
+        currentInputConnection?.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 500000; hintMaxLines = 100000 }, 0)
+    } catch (_: Exception) { null }
 
     private fun deleteWordIn(b: StringBuilder) {
         var i = b.length
@@ -598,7 +687,8 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     private fun updateSuggestions() {
         if (root == null) return
         correctionPreview = null
-        val show = prefs.suggestions && !sensitive && overlay == null && (aiMode == null || typing(aiMode))
+        if (SystemClock.uptimeMillis() < flashUntil) return
+        val show = prefs.suggestions && !noSuggest && overlay == null && (aiMode == null || typing(aiMode))
         if (!show) { setStrip(emptyList()); return }
         val w = currentWord()
         if (w.isEmpty()) {
@@ -612,7 +702,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         }
         val upper = w[0].isUpperCase()
         fun cap(s: String) = if (upper) s.replaceFirstChar { it.uppercaseChar() } else s
-        val fix = if (prefs.autoCorrect && !noLearn) dict.correction(w, prefs.lang) else null
+        val fix = if (correctable(w)) dict.correction(w, prefs.lang) else null
         val list = dict.suggest(w, prefs.lang, 3).map { cap(it) }.filter { it != fix }
         if (fix != null) {
             // iOS : « tapé » | correction qui sera appliquée à l'espace | autre suggestion
@@ -853,6 +943,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         val ic = currentInputConnection ?: return "" to false
         val sel = ic.getSelectedText(0)
         if (!sel.isNullOrEmpty()) return sel.toString() to true
+        extracted()?.text?.let { return it.toString() to false }
         val before = ic.getTextBeforeCursor(10000, 0) ?: ""
         val after = ic.getTextAfterCursor(10000, 0) ?: ""
         return (before.toString() + after.toString()) to false
@@ -1016,9 +1107,16 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         ic.beginBatchEdit()
         val sel = ic.getSelectedText(0)
         if (sel.isNullOrEmpty()) {
-            val b = ic.getTextBeforeCursor(10000, 0)?.length ?: 0
-            val a = ic.getTextAfterCursor(10000, 0)?.length ?: 0
-            ic.deleteSurroundingText(b, a)
+            // On sélectionne tout le champ (texte complet, même long), puis on remplace : jamais de doublon
+            val et = extracted()
+            val all = et?.text
+            if (et != null && all != null) {
+                ic.setSelection(et.startOffset, et.startOffset + all.length)
+            } else if (!ic.performContextMenuAction(android.R.id.selectAll) || ic.getSelectedText(0).isNullOrEmpty()) {
+                val b = ic.getTextBeforeCursor(100000, 0)?.length ?: 0
+                val a = ic.getTextAfterCursor(100000, 0)?.length ?: 0
+                ic.deleteSurroundingText(b, a)
+            }
         }
         ic.commitText(resultText, 1)
         ic.endBatchEdit()
@@ -1100,7 +1198,8 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         val tv = stripViews.getOrNull(1) ?: return
         setStrip(listOf("", text, ""))
         tv.typeface = Typeface.DEFAULT
-        main.postDelayed({ scheduleSuggestions() }, 1800)
+        flashUntil = SystemClock.uptimeMillis() + 1800
+        main.postDelayed({ scheduleSuggestions() }, 1850)
     }
 
     // =====================================================================

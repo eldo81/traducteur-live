@@ -5,6 +5,10 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 
 class Prefs(ctx: Context) {
+    companion object {
+        const val CLIP_TTL_MS = 60 * 60 * 1000L
+    }
+
     val sp: SharedPreferences = ctx.applicationContext.getSharedPreferences("clavier_ia", Context.MODE_PRIVATE)
 
     private fun str(k: String, d: String) = sp.getString(k, d) ?: d
@@ -85,14 +89,50 @@ class Prefs(ctx: Context) {
 
     private fun saveList(k: String, l: List<String>) = putStr(k, JSONArray(l).toString())
 
-    fun clips(): MutableList<String> = list("clips")
-    fun saveClips(l: List<String>) = saveList("clips", l)
+    var diagnostic: Boolean
+        get() = bool("diagnostic", false)
+        set(v) = putBool("diagnostic", v)
+
+    /**
+     * Presse-papiers : chaque élément est daté et supprimé au bout d'une heure
+     * (codes, mots de passe copiés ne traînent pas). Format : [{"t": texte, "at": ms}].
+     */
+    private fun clipEntries(): MutableList<Pair<String, Long>> = try {
+        val a = JSONArray(str("clips", "[]"))
+        val now = System.currentTimeMillis()
+        MutableList(a.length()) {
+            val o = a.optJSONObject(it)
+            if (o != null) o.optString("t") to o.optLong("at", now) else a.getString(it) to now
+        }
+    } catch (e: Exception) { mutableListOf() }
+
+    private fun saveEntries(l: List<Pair<String, Long>>) {
+        val a = JSONArray()
+        l.forEach { (t, at) -> a.put(org.json.JSONObject().put("t", t).put("at", at)) }
+        putStr("clips", a.toString())
+    }
+
+    fun clips(): MutableList<String> {
+        val now = System.currentTimeMillis()
+        val all = clipEntries()
+        val fresh = all.filter { now - it.second < CLIP_TTL_MS }
+        if (fresh.size != all.size) saveEntries(fresh)
+        return fresh.map { it.first }.toMutableList()
+    }
+
+    fun saveClips(l: List<String>) {
+        val dates = clipEntries().toMap()
+        val now = System.currentTimeMillis()
+        saveEntries(l.map { it to (dates[it] ?: now) })
+    }
+
     fun addClip(t: String) {
         if (t.isBlank() || t.length > 8000) return
-        val l = clips()
-        l.remove(t)
-        l.add(0, t)
-        saveClips(l.take(30))
+        // Codes de validation (OTP, PIN) : jamais conservés
+        if (Regex("^\\s*\\d{4,8}\\s*$").matches(t)) return
+        val l = clipEntries().filter { it.first != t }.toMutableList()
+        l.add(0, t to System.currentTimeMillis())
+        saveEntries(l.take(30))
     }
 
     fun recentEmoji(): MutableList<String> = list("recent_emoji")

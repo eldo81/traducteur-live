@@ -141,14 +141,28 @@ class SettingsActivity : Activity() {
         })
         c4.addView(toggle("Son des touches", prefs.sound) { prefs.sound = it })
         c4.addView(toggle("Bulle d'aperçu des lettres", prefs.preview) { prefs.preview = it })
-        c4.addView(toggle("Zone de frappe intelligente (vise la lettre probable)", prefs.smartTouch) { prefs.smartTouch = it })
+        c4.addView(toggle("Zone de frappe intelligente (bord des touches seulement)", prefs.smartTouch) { prefs.smartTouch = it })
         c4.addView(toggle("Correction automatique (⌫ juste après pour annuler)", prefs.autoCorrect) { prefs.autoCorrect = it })
         c4.addView(toggle("Suggestions et mot suivant", prefs.suggestions) { prefs.suggestions = it })
         c4.addView(toggle("Majuscule automatique", prefs.autoCap) { prefs.autoCap = it })
         c4.addView(toggle("Double espace → point", prefs.doubleSpace) { prefs.doubleSpace = it })
-        c4.addView(toggle("Historique du presse-papiers", prefs.clipHistory) { prefs.clipHistory = it })
+        c4.addView(toggle("Historique du presse-papiers (effacé après 1 h, codes exclus)", prefs.clipHistory) { prefs.clipHistory = it })
         c4.addView(label("Disposition (appui long sur 😀 pour basculer)"))
         c4.addView(chips(listOf("fr" to "Français · AZERTY", "en" to "English · QWERTY"), prefs.lang) { prefs.lang = it })
+
+        // Diagnostic
+        val cd = card("Diagnostic de la frappe")
+        cd.addView(sub("Activez-le si une touche (l'espace par exemple) ne répond pas : le clavier note les 200 derniers appuis, sans les lettres tapées. Reproduisez le problème, puis « Copier le journal » et envoyez-le."))
+        cd.addView(toggle("Mode diagnostic", prefs.diagnostic) { prefs.diagnostic = it; DiagLog.enabled = it })
+        cd.addView(buttons(
+            "Effacer" to { DiagLog.clear(); prefs.sp.edit().remove("diag").apply(); android.widget.Toast.makeText(this, "Journal effacé", android.widget.Toast.LENGTH_SHORT).show() },
+            "Copier le journal" to {
+                val log = DiagLog.dump().ifEmpty { prefs.sp.getString("diag", "") ?: "" }
+                val cm = getSystemService(ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Journal Clavier IA", log.ifEmpty { "(journal vide)" }))
+                android.widget.Toast.makeText(this, if (log.isEmpty()) "Journal vide : activez le mode et tapez d'abord." else "Journal copié (${log.lines().size} lignes)", android.widget.Toast.LENGTH_SHORT).show()
+            },
+        ))
 
         // Apparence
         val c5 = card("Apparence")

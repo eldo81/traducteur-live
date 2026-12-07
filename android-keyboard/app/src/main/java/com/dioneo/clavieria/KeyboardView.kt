@@ -227,14 +227,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         val cellW = k.hitRight - k.hitLeft
         val frac = (x - k.hitLeft) / cellW
         val neighbour = when {
-            frac < 0.28f && idx > 0 -> row.keys[idx - 1]
-            frac > 0.72f && idx < row.keys.size - 1 -> row.keys[idx + 1]
+            // Seulement tout au bord de la touche (15 %) : la lettre visée reste prioritaire
+            frac < 0.15f && idx > 0 -> row.keys[idx - 1]
+            frac > 0.85f && idx < row.keys.size - 1 -> row.keys[idx + 1]
             else -> null
         }
         if (neighbour == null || !neighbour.isChar) return k
         val mine = listener.isLikely(k.label) ?: return k
         if (mine) return k
-        return if (listener.isLikely(neighbour.label) == true) neighbour else k
+        return if (listener.isLikely(neighbour.label) == true) neighbour.also { DiagLog.log("zone intelligente : touche voisine choisie") } else k
     }
 
     // ---------- Dessin ----------
@@ -461,8 +462,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         return true
     }
 
+    private fun name(k: Key): String = when (k.type) {
+        KType.CHAR -> if (k.label[0].isLetterOrDigit()) "lettre" else "« ${k.label} »"
+        else -> k.type.name.lowercase()
+    }
+
     private fun rescueThenCancel() {
         val now = SystemClock.uptimeMillis()
+        DiagLog.log("ANNULATION système (${ptrs.size} doigt(s))")
         for (p in ptrs.values.toList()) {
             if (p.handled || p.popup != null || p.trackpad || now - p.downAt > 600) continue
             when (p.key.type) {
@@ -470,6 +477,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
                 KType.CHAR -> commitChar(p.key)
                 else -> {}
             }
+            DiagLog.log("  → ${name(p.key)} récupéré malgré l'annulation")
             p.handled = true
         }
         cancelAll()
@@ -484,12 +492,14 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             }
             // Espace encore enfoncé pendant qu'on tape la lettre suivante : l'espace passe d'abord
             if (p.key.type == KType.SPACE && !p.handled && !p.trackpad) {
+                DiagLog.log("espace validé par l'appui suivant (frappe rapide)")
                 listener.onSpace()
                 p.handled = true
             }
         }
         cancelLong()
         val k = keyAt(x, y) ?: return
+        DiagLog.log("appui ${name(k)} x=${x.toInt()} y=${y.toInt()} (h=${height})")
         val p = Ptr(id, k, x, y)
         ptrs[id] = p
         listener.onKeyDown(k.type)
@@ -548,6 +558,8 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
 
     private fun up(id: Int) {
         val p = ptrs.remove(id) ?: return
+        DiagLog.log("relâché ${name(p.key)} après ${SystemClock.uptimeMillis() - p.downAt} ms" +
+            (if (p.handled) " (déjà traité)" else "") + (if (p.trackpad) " (curseur ${p.steps} pas)" else ""))
         if (longPtr === p) cancelLong()
         if (repeatPtr === p) {
             uiHandler.removeCallbacks(repeatRun)
@@ -575,6 +587,7 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     }
 
     private fun startTrackpad(p: Ptr, x: Float) {
+        DiagLog.log("glissé sur espace → déplacement du curseur")
         p.trackpad = true
         p.handled = true
         p.anchorX = x
