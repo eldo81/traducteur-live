@@ -212,13 +212,13 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         // Comme sur iPhone : on vise légèrement au-dessus du point de contact.
         val last = rows.size - 1
         val rawRow = ((yRaw - padTop) / rowH).toInt().coerceIn(0, last)
-        val y = if (rawRow >= last) yRaw else yRaw - dp(3f)
-        var r = ((y - padTop) / rowH).toInt().coerceIn(0, last)
-        // Barre d'espace : l'espace entre les rangées, juste au-dessus, compte aussi comme espace
-        if (r == last - 1 && (y - padTop) - r * rowH > rowH * 0.86f) {
+        // Barre d'espace : l'interstice juste au-dessus (sous les lettres x c v b n) compte comme espace
+        if (rawRow == last - 1 && (yRaw - padTop) - rawRow * rowH > rowH - gapY / 2) {
             val sp = rows[last].keys.firstOrNull { it.type == KType.SPACE }
             if (sp != null && x >= sp.rect.left && x <= sp.rect.right) return sp
         }
+        val y = if (rawRow >= last) yRaw else yRaw - dp(3f)
+        val r = ((y - padTop) / rowH).toInt().coerceIn(0, last)
         val row = rows[r]
         val k = row.keys.firstOrNull { x >= it.hitLeft && x < it.hitRight }
             ?: row.keys.minByOrNull { abs((it.hitLeft + it.hitRight) / 2 - x) } ?: return null
@@ -439,6 +439,9 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
         d.draw(c)
     }
 
+    /** Pour les tests automatiques : touche correspondante (position à l'écran). */
+    internal fun keyFor(match: (Key) -> Boolean): Key? = rows.flatMap { it.keys }.firstOrNull(match)
+
     private fun display(s: String): String =
         if (mode == KMode.ALPHA && shift != Shift.OFF) buildString { s.forEach { append(Character.toUpperCase(it)) } } else s
 
@@ -447,6 +450,15 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                // Premier doigt posé : tout doigt encore en mémoire est un reste d'un geste dont le
+                // « relâché » a été perdu → on l'oublie sans rien écrire (pas de lettre fantôme).
+                if (e.actionMasked == MotionEvent.ACTION_DOWN && ptrs.isNotEmpty()) {
+                    DiagLog.log("geste précédent non terminé : ignoré")
+                    ptrs.clear()
+                    cancelLong()
+                    uiHandler.removeCallbacks(repeatRun)
+                    repeatPtr = null
+                }
                 val i = e.actionIndex
                 down(e.getPointerId(i), e.getX(i), e.getY(i))
             }
@@ -498,6 +510,12 @@ class KeyboardView(context: Context, private val listener: Listener) : View(cont
             }
         }
         cancelLong()
+        // Une nouvelle touche arrête l'effacement continu de ⌫
+        if (repeatPtr != null) {
+            uiHandler.removeCallbacks(repeatRun)
+            repeatPtr?.handled = true
+            repeatPtr = null
+        }
         val k = keyAt(x, y) ?: return
         DiagLog.log("appui ${name(k)} x=${x.toInt()} y=${y.toInt()} (h=${height})")
         val p = Ptr(id, k, x, y)

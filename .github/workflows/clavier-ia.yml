@@ -30,9 +30,20 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Compiler l'APK
+      - name: Tests automatiques (doigts simulés, correction, dispositions)
         run: |
           chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Rapport des tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-tests
+          path: android-keyboard/app/build/reports/tests/
+
+      - name: Compiler l'APK
+        run: |
           ./gradlew --no-daemon --stacktrace assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ClavierIA.apk
 
