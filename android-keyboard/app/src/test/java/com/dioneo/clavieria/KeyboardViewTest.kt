@@ -76,8 +76,8 @@ class KeyboardViewTest {
         fingers.remove(id)
     }
     private fun cancel() { send(MotionEvent.ACTION_CANCEL); fingers.clear() }
-    private fun wait(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
-    private fun tap(p: Pair<Float, Float>) { down(0, p); wait(60); up(0); wait(60) }
+    private fun pause(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+    private fun tap(p: Pair<Float, Float>) { down(0, p); pause(60); up(0); pause(60) }
 
     private fun key(label: String) = kb.keyFor { it.isChar && it.label == label }!!.let { it.rect.centerX() to it.rect.centerY() }
     private fun type(t: KType) = kb.keyFor { it.type == t }!!.let { it.rect.centerX() to it.rect.centerY() }
@@ -93,47 +93,47 @@ class KeyboardViewTest {
 
     @Test fun frappeRapideDeuxPouces() {
         // « le » + espace en chevauchant les doigts
-        down(0, key("l")); wait(40)
-        down(1, key("e")); wait(30)
-        up(0); wait(20)
-        down(2, type(KType.SPACE)); wait(30)
-        up(1); wait(40)
+        down(0, key("l")); pause(40)
+        down(1, key("e")); pause(30)
+        up(0); pause(20)
+        down(2, type(KType.SPACE)); pause(30)
+        up(1); pause(40)
         up(2)
         assertEquals(listOf("T:l", "T:e", "SPACE"), rec.ev)
     }
 
     @Test fun espacePuisLettreAvantDeRelacher() {
-        down(0, type(KType.SPACE)); wait(50)
-        down(1, key("a")); wait(30)
-        up(0); wait(20); up(1)
+        down(0, type(KType.SPACE)); pause(50)
+        down(1, key("a")); pause(30)
+        up(0); pause(20); up(1)
         assertEquals(listOf("SPACE", "T:a"), rec.ev)
     }
 
     @Test fun espaceMaintenuLongtemps() {
-        down(0, type(KType.SPACE)); wait(1200); up(0)
+        down(0, type(KType.SPACE)); pause(1200); up(0)
         assertEquals(listOf("SPACE"), rec.ev)
     }
 
     @Test fun espaceAvecLegerGlissement() {
         val s = type(KType.SPACE)
-        down(0, s); wait(30)
-        move(0, s.first + 15 * dp to s.second + 4 * dp); wait(30)
+        down(0, s); pause(30)
+        move(0, s.first + 15 * dp to s.second + 4 * dp); pause(30)
         up(0)
         assertEquals(listOf("SPACE"), rec.ev)
     }
 
     @Test fun espaceGlisseSansDeplacerLeCurseur() {
         val s = type(KType.SPACE)
-        down(0, s); wait(30)
-        move(0, s.first + 32 * dp to s.second); wait(30)
+        down(0, s); pause(30)
+        move(0, s.first + 32 * dp to s.second); pause(30)
         up(0)
         assertEquals(listOf("SPACE"), rec.ev)
     }
 
     @Test fun glisserSurEspaceDeplaceLeCurseur() {
         val s = type(KType.SPACE)
-        down(0, s); wait(30)
-        for (i in 1..8) { move(0, s.first + i * 12 * dp to s.second); wait(16) }
+        down(0, s); pause(30)
+        for (i in 1..8) { move(0, s.first + i * 12 * dp to s.second); pause(16) }
         up(0)
         assertTrue(rec.ev.contains("CUR"))
         assertFalse(rec.ev.contains("SPACE"))
@@ -142,34 +142,34 @@ class KeyboardViewTest {
     @Test fun interstitialAuDessusDeLespace() {
         val above = rectOf("v")
         val sp = spaceRect()
-        down(0, sp.centerX() to above.bottom + 1.5f * dp); wait(40); up(0)
+        down(0, sp.centerX() to above.bottom + 1.5f * dp); pause(40); up(0)
         assertEquals(listOf("SPACE"), rec.ev)
     }
 
     @Test fun basDeLaBarreDespace() {
         val sp = spaceRect()
-        down(0, sp.centerX() to sp.bottom - 2 * dp); wait(40); up(0)
+        down(0, sp.centerX() to sp.bottom - 2 * dp); pause(40); up(0)
         assertEquals(listOf("SPACE"), rec.ev)
     }
 
     // ---------- appuis annulés par le système ----------
     @Test fun annulationPendantEspace() {
-        down(0, type(KType.SPACE)); wait(90); cancel()
+        down(0, type(KType.SPACE)); pause(90); cancel()
         assertEquals(listOf("SPACE"), rec.ev)
     }
 
     @Test fun annulationPendantLettre() {
-        down(0, key("x")); wait(90); cancel()
+        down(0, key("x")); pause(90); cancel()
         assertEquals(listOf("T:x"), rec.ev)
     }
 
     @Test fun annulationApresAppuiLongNonRecupere() {
-        down(0, key("x")); wait(900); cancel()
+        down(0, key("x")); pause(900); cancel()
         assertEquals(emptyList<String>(), rec.ev)
     }
 
     @Test fun relacheePerdueAucuneLettreFantome() {
-        down(0, key("a")); wait(50)
+        down(0, key("a")); pause(50)
         // le « relâché » n'arrive jamais ; le geste suivant commence
         fingers.clear()
         tap(key("b"))
@@ -178,33 +178,33 @@ class KeyboardViewTest {
 
     // ---------- glisser, accents, majuscules ----------
     @Test fun glisserVersLaBonneLettre() {
-        down(0, key("a")); wait(30)
-        move(0, key("z")); wait(30)
+        down(0, key("a")); pause(30)
+        move(0, key("z")); pause(30)
         up(0)
         assertEquals(listOf("T:z"), rec.ev)
     }
 
     @Test fun accentParAppuiLong() {
         val e = key("e")
-        down(0, e); wait(500)
-        move(0, e.first + rectOf("e").width() to e.second); wait(30)
+        down(0, e); pause(500)
+        move(0, e.first + rectOf("e").width() to e.second); pause(30)
         up(0)
         assertEquals(listOf("T:é"), rec.ev)
     }
 
     @Test fun appuiLongRelacheSurLaLettre() {
-        down(0, key("e")); wait(500); up(0)
+        down(0, key("e")); pause(500); up(0)
         assertEquals(listOf("T:e"), rec.ev)
     }
 
     @Test fun majusculeSimple() {
-        tap(type(KType.SHIFT)); wait(500)
+        tap(type(KType.SHIFT)); pause(500)
         tap(key("a")); tap(key("b"))
         assertEquals(listOf("T:A", "T:b"), rec.ev)
     }
 
     @Test fun doubleShiftVerrouille() {
-        tap(type(KType.SHIFT)); tap(type(KType.SHIFT)); wait(400)
+        tap(type(KType.SHIFT)); tap(type(KType.SHIFT)); pause(400)
         assertEquals(Shift.LOCK, kb.shift)
         tap(key("a")); tap(key("b"))
         assertEquals(listOf("T:A", "T:B"), rec.ev)
@@ -212,15 +212,15 @@ class KeyboardViewTest {
 
     // ---------- effacement ----------
     @Test fun effacementContinu() {
-        down(0, type(KType.BACKSPACE)); wait(1200); up(0)
+        down(0, type(KType.BACKSPACE)); pause(1200); up(0)
         assertTrue(rec.ev.count { it == "BK" } >= 6)
     }
 
     @Test fun effacementSarreteQuandOnTapeAutreChose() {
-        down(0, type(KType.BACKSPACE)); wait(600)
-        down(1, key("a")); wait(30); up(1)
+        down(0, type(KType.BACKSPACE)); pause(600)
+        down(1, key("a")); pause(30); up(1)
         val n = rec.ev.count { it == "BK" }
-        wait(800)
+        pause(800)
         assertEquals(n, rec.ev.count { it == "BK" })
         up(0)
         assertTrue(rec.ev.contains("T:a"))
@@ -253,7 +253,7 @@ class KeyboardViewTest {
     }
 
     @Test fun appuiLongEmojiChangeDeLangue() {
-        down(0, type(KType.EMOJI)); wait(600); up(0)
+        down(0, type(KType.EMOJI)); pause(600); up(0)
         assertEquals(listOf("LANG"), rec.ev)
     }
 
