@@ -288,11 +288,18 @@ class Dictionary(private val ctx: Context, private val prefs: Prefs) {
     fun save() {
         learnedSinceSave = 0
         if (!dirty) return
-        val u = JSONObject()
-        userMap().forEach { (k, v) -> u.put(k, v) }
-        val b = JSONObject()
-        bigramMap().forEach { (k, m) -> b.put(k, JSONObject().also { o -> m.forEach { (x, y) -> o.put(x, y) } }) }
-        prefs.sp.edit().putString("dict_user", u.toString()).putString("dict_bigrams", b.toString()).apply()
         dirty = false
+        // Copie instantanée, puis écriture en arrière-plan : aucun ralentissement pendant la frappe
+        val users = HashMap(userMap())
+        val pairs = bigramMap().mapValues { HashMap(it.value) }
+        Thread {
+            try {
+                val u = JSONObject()
+                users.forEach { (k, v) -> u.put(k, v) }
+                val b = JSONObject()
+                pairs.forEach { (k, m) -> b.put(k, JSONObject().also { o -> m.forEach { (x, y) -> o.put(x, y) } }) }
+                prefs.sp.edit().putString("dict_user", u.toString()).putString("dict_bigrams", b.toString()).apply()
+            } catch (_: Exception) {}
+        }.start()
     }
 }

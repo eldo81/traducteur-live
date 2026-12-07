@@ -71,7 +71,7 @@ object Layouts {
         fun d(c: String, sub: String, pop: String? = null) = Key(KType.CHAR, c, 2.5f, pop, sub)
         // Point par défaut : c'est le séparateur accepté par toutes les applis bancaires et wallet
         val dec = "."
-        val decPop = if (phone) "*#,." else ","
+        val decPop = if (phone) "#,." else ","
         return listOf(
             KRow(listOf(d("1", ""), d("2", "ABC"), d("3", "DEF"), Key(KType.CHAR, if (phone) "+" else "-", 2.5f, if (phone) "-()" else "+")) ),
             KRow(listOf(d("4", "GHI"), d("5", "JKL"), d("6", "MNO"), Key(KType.SPACE, "", 2.5f))),

@@ -130,6 +130,7 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
         super.onConfigurationChanged(newConfig)
         if (root != null && landscape != builtLand) {
             setInputView(onCreateInputView())
+            lastFieldKey = "" // nouvelle vue : tout reconfigurer (pavé numérique, barre IA…)
             currentInputEditorInfo?.let { if (isInputViewShown) onStartInputView(it, true) }
         }
     }
@@ -580,9 +581,13 @@ class ClavierService : InputMethodService(), KeyboardView.Listener {
     private fun correctable(word: String): Boolean {
         if (!prefs.autoCorrect || noCorrect || word.length < 2) return false
         if (word.all { it.isUpperCase() }) return false
+        val before = textBefore(word.length + 40)?.toString() ?: return true
+        val raw = before.dropLast(word.length)
+        // Morceau d'adresse e-mail, de lien, de hashtag ou de référence (samba.dione@, site.com/…, #promo, 2B) : on n'y touche pas
+        val glued = raw.lastOrNull()
+        if (glued != null && (glued in "@./:_#\\" || glued.isDigit())) return false
         if (word[0].isUpperCase()) {
-            val before = textBefore(word.length + 40)?.toString() ?: return true
-            val s = before.dropLast(word.length).trimEnd(' ', '\t', '\u00A0')
+            val s = raw.trimEnd(' ', '\t', '\u00A0')
             if (s.isNotEmpty() && s.last() !in ".!?…\n") return false
         }
         return true
