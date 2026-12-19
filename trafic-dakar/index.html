@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1b2a">
+<title>Trafic Dakar</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  *{box-sizing:border-box} html,body{margin:0;height:100%;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0d1b2a;color:#111}
+  #carte{position:fixed;inset:0}
+  header{position:fixed;top:0;left:0;right:0;z-index:5;padding:calc(env(safe-area-inset-top) + 8px) 8px 8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:linear-gradient(#0d1b2aee,#0d1b2a00)}
+  header button{border:0;border-radius:20px;padding:9px 13px;font-size:14px;font-weight:600;background:#fff;color:#0d1b2a;box-shadow:0 1px 4px #0005}
+  header button.actif{background:#1565c0;color:#fff}
+  #statut{flex-basis:100%;color:#fff;font-size:12px;text-shadow:0 1px 2px #000;padding-left:4px}
+  #statut.err{color:#ffcdd2;font-weight:700}
+  #panneau{position:fixed;left:0;right:0;bottom:0;z-index:5;max-height:46vh;overflow:auto;background:#fff;border-radius:16px 16px 0 0;box-shadow:0 -2px 12px #0004;padding:10px 12px calc(env(safe-area-inset-bottom) + 12px)}
+  .legende{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:#444;margin-bottom:8px}
+  .legende i{display:inline-block;width:18px;height:6px;border-radius:3px;margin-right:4px;vertical-align:middle}
+  .alerte{border-radius:10px;padding:10px;margin-bottom:10px;font-size:14px;font-weight:600}
+  .alerte.on{background:#ffebee;color:#b71c1c} .alerte.off{background:#e8f5e9;color:#1b5e20}
+  .carte{border:1px solid #e0e0e0;border-radius:12px;padding:10px;margin-bottom:8px}
+  .carte.sel{border:2px solid #1565c0}
+  .ligne{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .nom{font-weight:600;font-size:14px} .duree{font-size:20px;font-weight:800;white-space:nowrap}
+  .delta{font-size:12px;font-weight:700} .plus{color:#c62828} .moins{color:#2e7d32}
+  .barre{display:flex;height:8px;border-radius:4px;overflow:hidden;margin:8px 0;gap:1px;background:#fff}
+  .tags span{font-size:10px;background:#eceff1;border-radius:8px;padding:2px 6px;margin-right:4px}
+  ul{margin:4px 0 6px;padding-left:18px;font-size:12px;color:#333}
+  .actions{display:flex;gap:6px;margin-top:6px} .actions a,.actions button{flex:1;text-align:center;border:0;border-radius:8px;padding:9px;font-size:13px;font-weight:600;text-decoration:none}
+  .go{background:#1565c0;color:#fff} .hab{background:#eceff1;color:#0d1b2a}
+  dialog{border:0;border-radius:14px;width:min(94vw,440px);padding:16px}
+  dialog label{display:block;font-size:12px;font-weight:600;margin:10px 0 4px}
+  dialog input[type=text],dialog input[type=number],dialog input[type=password]{width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;font-size:14px}
+  dialog .r{display:flex;gap:6px} dialog .r button{white-space:nowrap}
+  dialog button{border:0;border-radius:8px;padding:9px 12px;font-weight:600;background:#eceff1}
+  dialog .ok{background:#1565c0;color:#fff;width:100%;margin-top:14px;padding:12px}
+  .petit{font-size:11px;color:#666}
+</style>
+</head>
+<body>
+<div id="carte"></div>
+<header>
+  <button id="bMatin">🏠→🏢 Matin</button>
+  <button id="bSoir">🏢→🏠 Soir</button>
+  <button id="bZone">📡 Zone 50 km</button>
+  <button id="bMaj">↻</button>
+  <button id="bReglages">⚙︎</button>
+  <div id="statut">Chargement…</div>
+</header>
+<section id="panneau">
+  <div class="legende">
+    <span><i style="background:#7f0000"></i>&lt; 25 km/h</span>
+    <span><i style="background:#e53935"></i>&lt; 50 km/h</span>
+    <span><i style="background:#fbc02d"></i>Ralenti</span>
+    <span><i style="background:#2e7d32"></i>Fluide</span>
+  </div>
+  <div id="contenu"></div>
+</section>
+
+<dialog id="dlg">
+  <form method="dialog" id="formReglages">
+    <b>Réglages</b>
+    <label>Clé API Google (Maps JavaScript + Routes)</label>
+    <input type="password" name="cle" autocomplete="off" placeholder="AIza…">
+    <label>Domicile (adresse ou lat,lng)</label>
+    <div class="r"><input type="text" name="domicile"><button type="button" data-gps="domicile">📍</button></div>
+    <label>Travail (adresse ou lat,lng)</label>
+    <div class="r"><input type="text" name="travail"><button type="button" data-gps="travail">📍</button></div>
+    <div class="r">
+      <div style="flex:1"><label>Durée habituelle matin (min)</label><input type="number" name="dureeMatin" min="5" max="240"></div>
+      <div style="flex:1"><label>Durée habituelle soir (min)</label><input type="number" name="dureeSoir" min="5" max="240"></div>
+    </div>
+    <label><input type="checkbox" name="strict"> Règle km/h stricte partout (rues urbaines incluses)</label>
+    <label><input type="checkbox" name="autoRefresh"> Actualisation auto toutes les 10 min</label>
+    <p class="petit">📍 = enregistre ta position GPS actuelle. La clé reste sur ce téléphone (stockage local).</p>
+    <button class="ok" value="ok">Enregistrer</button>
+  </form>
+</dialog>
+
+<script type="module" src="app.js"></script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
+</body>
+</html>

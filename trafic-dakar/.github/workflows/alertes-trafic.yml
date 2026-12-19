@@ -1,0 +1,32 @@
+# Alertes trafic avant départ (Dakar = UTC+0, pas d'heure d'été).
+# GitHub peut retarder un cron de 5 à 20 min aux heures chargées : d'où 2 passages par créneau.
+name: Alertes trafic Dakar
+
+on:
+  schedule:
+    - cron: '10,35 5 * * 1-6'   # 05:10 et 05:35 → départ 06:00 (lun-sam)
+    - cron: '10,35 17 * * 1-5'  # 17:10 et 17:35 → départ 18:00 (lun-ven)
+  workflow_dispatch:
+    inputs:
+      trajet:
+        description: 'matin ou soir (vide = selon l’heure)'
+        required: false
+        default: ''
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Analyse trafic + envoi Telegram
+        run: node check.mjs ${{ github.event.inputs.trajet && format('--trajet={0}', github.event.inputs.trajet) || '' }}
+        env:
+          GOOGLE_ROUTES_KEY: ${{ secrets.GOOGLE_ROUTES_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DOMICILE: ${{ secrets.DOMICILE }}
+          TRAVAIL: ${{ secrets.TRAVAIL }}
