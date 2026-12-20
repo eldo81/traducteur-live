@@ -266,3 +266,9 @@ dialog textarea {
 .guest-dst { font-size: calc(var(--fs) * .85); font-weight: 600; line-height: 1.25; overflow-y: auto; }
 body.facing .live { max-height: 30dvh; }
 #budsSideWrap[hidden] { display: none; }
+.hs-profile { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: rgba(127,127,127,.12); }
+.hs-profile:empty { display: none; }
+.hs-profile ul { margin: 6px 0; padding-left: 18px; }
+.hs-profile small { display: block; margin-top: 4px; opacity: .85; }
+.hs-profile code { font-weight: 600; }
+.primary-btn { font-weight: 600; }

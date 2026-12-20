@@ -45,8 +45,31 @@ const Headset = (() => {
     };
   }
 
-  /** Remplit les 4 listes des Réglages ; `guess` présélectionne les câbles virtuels. */
-  async function populate(unlock) {
+  /* ---------------------------------------------------------------
+   * Réglage automatique : chaque liste prend le meilleur périphérique
+   * (casque Bluetooth d'abord, jamais un câble ni un « voice changer »).
+   * ------------------------------------------------------------- */
+  const isVirtual = (l) => /cable|blackhole|voicemeeter|virtual|loopback|voice ?changer|vb-audio/i.test(l);
+  const isBt = (l) => /hands-?free|bluetooth|\bbt[-\s]?\d|airpods|buds|jabra|bose|sony wh|headset|oreillette/i.test(l);
+  const isWiredHead = (l) => /casque|headphone|écouteurs|ecouteurs|headset/i.test(l);
+  const SCORE = {
+    callIn: (l) => (/^cable output/i.test(l) ? 3 : /blackhole 2ch/i.test(l) ? 3 : 0),
+    callOut: (l) => (/hi-?fi cable input/i.test(l) ? 3 : /cable-a input/i.test(l) ? 3 : /blackhole 16ch/i.test(l) ? 3 : 0),
+    mic: (l) => (isVirtual(l) ? 0 : isBt(l) && /hands-?free/i.test(l) ? 4 : isBt(l) ? 3 : /usb/i.test(l) ? 2.5 : isWiredHead(l) ? 2 : 1),
+    ear: (l) => (isVirtual(l) ? 0 : isBt(l) && /hands-?free/i.test(l) ? 4 : isBt(l) || /casque/i.test(l) ? 3 : isWiredHead(l) ? 2.5 : /haut-parleur|speaker/i.test(l) ? 0.5 : 1),
+  };
+  function best(devices, scorer) {
+    let top = null, sc = 0;
+    devices.forEach((dv) => {
+      if (!dv.label || dv.deviceId === 'default' || dv.deviceId === 'communications') return;
+      const v = scorer(dv.label);
+      if (v > sc) { sc = v; top = dv; }
+    });
+    return top;
+  }
+
+  /** Remplit les 4 listes des Réglages ; `force` = choisit le meilleur même si un choix est déjà enregistré. */
+  async function populate(unlock, force) {
     const info = document.getElementById('hsSupport');
     if (!supported()) {
       info.textContent = '⚠️ Ce navigateur ne permet pas de choisir la sortie audio. Utilisez Chrome ou Edge sur un ordinateur.';
@@ -61,12 +84,109 @@ const Headset = (() => {
       : 'Touchez « Détecter les périphériques audio » pour afficher leurs noms.';
 
     const s = S.settings;
-    const isCable = (l) => /cable|blackhole|voicemeeter|virtual|loopback/i.test(l);
-    fill('setHsCallIn', d.inputs, s.hsCallIn, (l) => /^cable output|blackhole 2ch/i.test(l) && !/hi-?fi/i.test(l));
-    fill('setHsMicIn', d.inputs, s.hsMicIn, (l) => !isCable(l));
-    fill('setHsEarOut', d.outputs, s.hsEarOut, (l) => !isCable(l));
-    fill('setHsCallOut', d.outputs, s.hsCallOut, (l) => /cable-a input|hi-?fi cable input|blackhole 16ch/i.test(l));
+    fill('setHsCallIn', d.inputs, force ? '' : s.hsCallIn, SCORE.callIn);
+    fill('setHsMicIn', d.inputs, force ? '' : s.hsMicIn, SCORE.mic);
+    fill('setHsEarOut', d.outputs, force ? '' : s.hsEarOut, SCORE.ear);
+    fill('setHsCallOut', d.outputs, force ? '' : s.hsCallOut, SCORE.callOut);
     if (named) checkWiring(d);
+    renderProfileHelp();
+    return d;
+  }
+
+  /** Bouton « Réglage automatique » : détecte, choisit et enregistre les 4 périphériques. */
+  async function autoSetup() {
+    const d = await populate(true, true);
+    if (!d) return;
+    const v = (id) => document.getElementById(id);
+    const lab = (id) => { const o = v(id).selectedOptions[0]; return o ? o.textContent : '—'; };
+    Object.assign(S.settings, {
+      hsCallIn: v('setHsCallIn').value, hsMicIn: v('setHsMicIn').value,
+      hsEarOut: v('setHsEarOut').value, hsCallOut: v('setHsCallOut').value,
+    });
+    saveSettings();
+    const bt = isBt(lab('setHsMicIn')) || isBt(lab('setHsEarOut'));
+    toast((bt ? '🎧 Casque Bluetooth trouvé. ' : '⚠️ Aucun casque Bluetooth connecté : micro et sortie du PC choisis. ') +
+      'Réglages enregistrés : ' + lab('setHsMicIn') + ' / ' + lab('setHsEarOut'), !bt);
+  }
+
+  /**
+   * Casque branché ou débranché pendant que l'app est ouverte : on bascule seul
+   * sur le casque s'il est meilleur que le choix actuel (ou si celui-ci a disparu).
+   */
+  async function onDeviceChange() {
+    if (S.settings.output !== 'headset') return;
+    let d;
+    try { d = await listDevices(false); } catch { return; }
+    if (!d.inputs.some((x) => x.label)) return; // pas encore d'autorisation micro : noms invisibles
+    const s = S.settings;
+    const label = (list, id) => (list.find((x) => x.deviceId === id) || {}).label || '';
+    const changes = {};
+    const mic = best(d.inputs, SCORE.mic), ear = best(d.outputs, SCORE.ear);
+    const curMic = label(d.inputs, s.hsMicIn), curEar = label(d.outputs, s.hsEarOut);
+    if (mic && mic.deviceId !== s.hsMicIn && (!curMic || SCORE.mic(mic.label) > SCORE.mic(curMic))) changes.hsMicIn = mic.deviceId;
+    if (ear && ear.deviceId !== s.hsEarOut && (!curEar || SCORE.ear(ear.label) > SCORE.ear(curEar))) changes.hsEarOut = ear.deviceId;
+    if (!Object.keys(changes).length) return;
+    Object.assign(S.settings, changes);
+    saveSettings();
+    const name = (changes.hsEarOut && label(d.outputs, changes.hsEarOut)) || (changes.hsMicIn && label(d.inputs, changes.hsMicIn));
+    toast('🎧 Nouveau périphérique : « ' + name + ' » choisi automatiquement.');
+    if (document.getElementById('settings').open) populate(false);
+    // Traduction en cours : on relance pour basculer sur le casque
+    if (isActive() && S.mode) { const m = S.mode; stopAll(); const g = S.gen; setTimeout(() => { if (g === S.gen && !S.mode) startMode(m); }, 400); }
+  }
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    let t = 0;
+    navigator.mediaDevices.addEventListener('devicechange', () => { clearTimeout(t); t = setTimeout(onDeviceChange, 1200); });
+  }
+
+  /* ---------------------------------------------------------------
+   * Profils d'appel : réglages à faire UNE fois dans l'application d'appel
+   * (elle les mémorise ensuite), avec les noms exacts des câbles détectés.
+   * ------------------------------------------------------------- */
+  const PROFILES = {
+    whatsapp: {
+      name: 'WhatsApp Desktop',
+      where: 'Pendant l\'appel : bouton « … » (Plus d\'options) → Microphone et Haut-parleur.',
+      sticky: 'Pour que ce soit automatique à chaque appel : clic droit sur 🔊 (barre des tâches) → Paramètres du son → Mélangeur de volume → ligne WhatsApp : Périphérique de sortie = {SPK}, Périphérique d\'entrée = {MIC}. Windows le retient.',
+    },
+    teams: {
+      name: 'Microsoft Teams',
+      where: 'Teams → … (en haut) → Paramètres → Appareils → Haut-parleur et Micro. Teams le retient pour tous les appels.',
+      sticky: 'Dans le même écran : Suppression du bruit = Faible (sinon Teams peut couper la voix traduite).',
+    },
+    meet: {
+      name: 'Google Meet (Chrome)',
+      where: 'Pendant la réunion : ⋮ → Paramètres → Audio → Micro et Haut-parleurs. Chrome le retient pour Meet.',
+      sticky: 'Plus simple encore pour Meet : l\'extension Interprète Live, sans câble ni réglage (lien en haut de ces Réglages).',
+    },
+    zoom: {
+      name: 'Zoom',
+      where: 'Zoom → Paramètres → Audio → Haut-parleur et Micro. Zoom le retient.',
+      sticky: 'Décochez « Régler automatiquement le volume du micro » et mettez « Suppression du bruit de fond » sur Faible.',
+    },
+  };
+  function renderProfileHelp() {
+    const box = document.getElementById('hsProfileHelp');
+    const sel = document.getElementById('setHsProfile');
+    if (!box || !sel) return;
+    const p = PROFILES[sel.value] || PROFILES.whatsapp;
+    const lab = (id) => { const o = document.getElementById(id).selectedOptions[0]; return o ? o.textContent : ''; };
+    const callOut = lab('setHsCallOut'), callIn = lab('setHsCallIn');
+    const MIC = callOut ? callOut.replace(/input/i, 'Output') : 'Hi-Fi Cable Output';
+    const SPK = callIn ? callIn.replace(/output/i, 'Input') : 'CABLE Input';
+    box.innerHTML = '';
+    const add = (tag, txt) => { const e = document.createElement(tag); e.textContent = txt; box.appendChild(e); return e; };
+    add('b', 'Dans ' + p.name + ' (une seule fois) :');
+    const ul = document.createElement('ul');
+    [['Microphone', MIC], ['Haut-parleur', SPK]].forEach(([k, val]) => {
+      const li = document.createElement('li');
+      li.append(k + ' = ');
+      const c = document.createElement('code'); c.textContent = val; li.appendChild(c);
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    add('small', p.where);
+    add('small', p.sticky.replace('{SPK}', SPK).replace('{MIC}', MIC));
   }
 
   /** Alertes de câblage les plus fréquentes (2ᵉ câble absent, sorties identiques…). */
@@ -82,6 +202,8 @@ const Headset = (() => {
     }
     if (/cable|blackhole/i.test(label('setHsMicIn'))) warn.push('« Mon micro » est un câble virtuel : choisissez le micro du PC.');
     if (/cable|blackhole/i.test(label('setHsEarOut'))) warn.push('« Mes écouteurs » est un câble virtuel : choisissez votre casque.');
+    if (/voice ?changer/i.test(label('setHsMicIn') + label('setHsEarOut'))) warn.push('« Voice Changer » sélectionné : il déformerait la voix. Choisissez le casque ou le micro du PC.');
+    if (/haut-parleur|speaker/i.test(label('setHsEarOut'))) warn.push('« Mes écouteurs » = haut-parleurs du PC : le micro captera la traduction française et la renverra. Connectez le casque (Bluetooth du téléphone coupé), puis « Réglage automatique ».');
     if (label('setHsCallOut') && !/cable|blackhole|voicemeeter|virtual/i.test(label('setHsCallOut'))) warn.push('« Vers l\'appel » n\'est pas un câble virtuel : l\'anglais n\'arrivera pas dans Meet.');
     const box = document.getElementById('hsWarn');
     box.textContent = warn.length ? '⚠️ ' + warn.join('\n⚠️ ') : '✅ Câblage cohérent.';
@@ -159,7 +281,7 @@ const Headset = (() => {
     });
     if (saved && devices.some((dv) => dv.deviceId === saved)) sel.value = saved;
     else {
-      const g = devices.find((dv) => dv.label && dv.deviceId !== 'default' && dv.deviceId !== 'communications' && guess(dv.label));
+      const g = best(devices, (l) => Number(guess(l)) || 0);
       if (g) sel.value = g.deviceId;
     }
   }
@@ -624,5 +746,5 @@ const Headset = (() => {
     if (!d.inputs.some((x) => x.label)) toast('Touchez « Détecter les micros » pour afficher leurs noms.');
   }
 
-  return { supported, populate, start, stop, isActive, testOutput, testInputs, sendTyped, setPaused, isPaused: () => paused, testBuds, populateBuds, buds, _channels: channels, _onEvent: onEvent };
+  return { autoSetup, renderProfileHelp, supported, populate, start, stop, isActive, testOutput, testInputs, sendTyped, setPaused, isPaused: () => paused, testBuds, populateBuds, buds, _channels: channels, _onEvent: onEvent };
 })();

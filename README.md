@@ -33,6 +33,11 @@ Moteur : **OpenAI Realtime API en WebRTC** (audio → audio en direct, sans serv
 
 ---
 
+### v1.9.3 — Réglage automatique
+- Bouton **⚡ Réglage automatique** : choisit et enregistre les 4 périphériques (casque Bluetooth « Hands-Free » en priorité, jamais un câble ni « Voice Changer »).
+- **Branchement à chaud** : le casque Bluetooth est adopté dès qu'il se connecte, même pendant une traduction (relance automatique).
+- **Profils WhatsApp Desktop / Teams / Meet / Zoom** : affiche les noms exacts des câbles à régler une seule fois dans l'application d'appel.
+
 ## 1. Activer GitHub Pages
 
 1. Sur GitHub, ouvrez le dépôt `traducteur-live` → **Settings** → **Pages**.
@@ -177,7 +182,7 @@ icons/          Icônes de l'application
 .nojekyll       Désactive le traitement Jekyll de GitHub Pages
 ```
 
-Après une modification du code, incrémentez `VERSION` dans `sw.js` (actuellement `tl-v1.9.2`) pour que les appareils déjà installés récupèrent la nouvelle version.
+Après une modification du code, incrémentez `VERSION` dans `sw.js` (actuellement `tl-v1.9.3`) pour que les appareils déjà installés récupèrent la nouvelle version.
 
 ## 7. Dépannage
 

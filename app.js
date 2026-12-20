@@ -34,7 +34,7 @@ const DEFAULTS = {
   settingsVersion: 2,
   // Mode Écouteurs + PC
   output: 'speaker',       // 'speaker' (haut-parleur) | 'headset' (écouteurs + câbles virtuels)
-  hsCallIn: '', hsMicIn: '', hsEarOut: '', hsCallOut: '',
+  hsCallIn: '', hsMicIn: '', hsEarOut: '', hsCallOut: '', hsProfile: 'whatsapp',
   hsHearFr: true,          // lire la traduction FR dans les écouteurs
   hsMonitor: true,         // voix originale de l'interlocuteur en fond
   // Langues, glossaire, phrases rapides, compte rendu
@@ -1053,6 +1053,7 @@ function openSettings() {
   $('setOutput').value = s.output;
   $('setHsHearFr').checked = s.hsHearFr;
   $('setHsMonitor').checked = s.hsMonitor;
+  $('setHsProfile').value = s.hsProfile || 'whatsapp';
   $('setMyLang').value = myCode();
   $('setTheirLang').value = theirCode();
   $('setGlossary').value = s.glossary || '';
@@ -1104,6 +1105,7 @@ function readSettingsForm() {
     hsCallOut: $('setHsCallOut').value || S.settings.hsCallOut,
     hsHearFr: $('setHsHearFr').checked,
     hsMonitor: $('setHsMonitor').checked,
+    hsProfile: $('setHsProfile').value || 'whatsapp',
     myLang: $('setMyLang').value,
     theirLang: $('setTheirLang').value,
     glossary: $('setGlossary').value.trim(),
@@ -1365,6 +1367,8 @@ function init() {
     if ($('setOutput').value === 'buds') Headset.populateBuds(false);
   });
   $('btnDetectDevices').addEventListener('click', () => Headset.populate(true));
+  $('btnAutoSetup').addEventListener('click', () => Headset.autoSetup());
+  $('setHsProfile').addEventListener('change', () => { S.settings.hsProfile = $('setHsProfile').value; saveSettings(); Headset.renderProfileHelp(); });
   $('btnDetectBudsMic').addEventListener('click', () => Headset.populateBuds(true));
   $('btnTestBuds').addEventListener('click', () => Headset.testBuds());
   $('btnTestButtons').addEventListener('click', () => Buttons.test());

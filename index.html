@@ -169,21 +169,32 @@
       </div>
       <div id="headsetBlock" class="hs-block" hidden>
         <small id="hsSupport"></small>
+        <button type="button" id="btnAutoSetup" class="small-btn primary-btn">⚡ Réglage automatique (casque + câbles)</button>
         <button type="button" id="btnDetectDevices" class="small-btn">Détecter les périphériques audio</button>
+        <small>Le casque Bluetooth est choisi tout seul dès qu'il se connecte, même pendant une traduction.</small>
+        <label>Application d'appel
+          <select id="setHsProfile">
+            <option value="whatsapp">WhatsApp Desktop</option>
+            <option value="teams">Microsoft Teams</option>
+            <option value="meet">Google Meet</option>
+            <option value="zoom">Zoom</option>
+          </select>
+        </label>
+        <div id="hsProfileHelp" class="hs-profile"></div>
         <label>Son de l'appel (entrée)
           <select id="setHsCallIn"></select>
           <small>Windows : « CABLE Output » · Mac : « BlackHole 2ch »</small>
         </label>
         <label>Mon micro
           <select id="setHsMicIn"></select>
-          <small>Micro du PC ou micro USB conseillé (le micro Bluetooth dégrade le son des écouteurs).</small>
+          <small>Casque Bluetooth choisi par défaut (« Hands-Free »). Jamais « Voice Changer » ni un câble.</small>
         </label>
         <label>Mes écouteurs (traduction dans ma langue)
           <select id="setHsEarOut"></select>
         </label>
         <label>Vers l'appel (traduction pour l'interlocuteur)
           <select id="setHsCallOut"></select>
-          <small>Windows : « CABLE-A Input » · Mac : « BlackHole 16ch »</small>
+          <small>Windows : « Hi-Fi Cable Input » (ou « CABLE-A Input ») · Mac : « BlackHole 16ch »</small>
         </label>
         <label class="check"><input type="checkbox" id="setHsHearFr"> Lire la traduction dans mes écouteurs (sinon sous-titres seuls)</label>
         <label class="check"><input type="checkbox" id="setHsMonitor"> Entendre la voix originale de l'interlocuteur en fond (20 %)</label>
