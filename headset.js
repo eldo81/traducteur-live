@@ -62,10 +62,10 @@ const Headset = (() => {
 
     const s = S.settings;
     const isCable = (l) => /cable|blackhole|voicemeeter|virtual|loopback/i.test(l);
-    fill('setHsCallIn', d.inputs, s.hsCallIn, (l) => /(^|\s)cable output|blackhole 2ch/i.test(l));
+    fill('setHsCallIn', d.inputs, s.hsCallIn, (l) => /^cable output|blackhole 2ch/i.test(l) && !/hi-?fi/i.test(l));
     fill('setHsMicIn', d.inputs, s.hsMicIn, (l) => !isCable(l));
     fill('setHsEarOut', d.outputs, s.hsEarOut, (l) => !isCable(l));
-    fill('setHsCallOut', d.outputs, s.hsCallOut, (l) => /cable-a input|blackhole 16ch/i.test(l));
+    fill('setHsCallOut', d.outputs, s.hsCallOut, (l) => /cable-a input|hi-?fi cable input|blackhole 16ch/i.test(l));
     if (named) checkWiring(d);
   }
 
@@ -74,8 +74,8 @@ const Headset = (() => {
     const warn = [];
     const v = (id) => document.getElementById(id);
     const label = (id) => { const o = v(id).selectedOptions[0]; return o ? o.textContent : ''; };
-    if (!d.outputs.some((x) => /cable-a input|blackhole 16ch/i.test(x.label))) {
-      warn.push('2ᵉ câble introuvable (« CABLE-A Input »). Installez VB-CABLE A+B (Windows) ou BlackHole 16ch (Mac), puis redémarrez le PC.');
+    if (!d.outputs.some((x) => /cable-a input|hi-?fi cable input|blackhole 16ch/i.test(x.label))) {
+      warn.push('2ᵉ câble introuvable (« Hi-Fi Cable Input » ou « CABLE-A Input »). Windows : installez Hi-Fi Cable (gratuit, vb-audio.com/Cable) ; Mac : BlackHole 16ch. Puis redémarrez.');
     }
     if (v('setHsCallOut').value && v('setHsCallOut').value === v('setHsEarOut').value) {
       warn.push('« Mes écouteurs » et « Vers l\'appel » sont identiques : l\'interlocuteur entendrait le français.');
