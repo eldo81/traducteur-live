@@ -647,20 +647,33 @@ const Headset = (() => {
     try {
       meterCtx = new (window.AudioContext || window.webkitAudioContext)();
       meterCtx.resume().catch(() => {});
-      const analysers = Object.values(channels).map((ch) => {
+      const names = Object.keys(channels);
+      const analysers = names.map((k) => {
         const a = meterCtx.createAnalyser(); a.fftSize = 512;
-        meterCtx.createMediaStreamSource(ch.stream).connect(a);
+        meterCtx.createMediaStreamSource(channels[k].stream).connect(a);
         return a;
       });
       const buf = new Uint8Array(512);
       el.mic.classList.add('active');
+      // Garde-fou : je parle mais « Son de l'appel » reste muet → l'appli d'appel
+      // joue l'interlocuteur directement dans le casque au lieu de CABLE Input.
+      const watch = { start: performance.now(), callHeard: false, micTalk: 0, warned: false };
       const tick = () => {
         let peak = 0;
-        analysers.forEach((a) => {
+        analysers.forEach((a, i) => {
           a.getByteTimeDomainData(buf);
-          let sum = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
-          peak = Math.max(peak, Math.sqrt(sum / buf.length));
+          let sum = 0; for (let j = 0; j < buf.length; j++) { const v = (buf[j] - 128) / 128; sum += v * v; }
+          const rms = Math.sqrt(sum / buf.length);
+          peak = Math.max(peak, rms);
+          if (names[i] === 'listen' && rms > 0.01) watch.callHeard = true;
+          if (names[i] === 'speak' && rms > 0.03) watch.micTalk++;
         });
+        if (!buds() && !watch.warned && !watch.callHeard && watch.micTalk > 240 && performance.now() - watch.start > 30000) {
+          watch.warned = true;
+          const p = (PROFILES[S.settings.hsProfile] || PROFILES.whatsapp).name;
+          const msg = '🔇 Aucun son de l\'appel reçu depuis 30 s. Si vous entendez l\'interlocuteur en anglais sans traduction : dans ' + p + ', Haut-parleur = « CABLE Input » (pas le casque, pas « Par défaut »).';
+          toast(msg, true);
+        }
         el.micLevel.style.width = Math.min(100, peak * 400) + '%';
         meterRaf = requestAnimationFrame(tick);
       };
