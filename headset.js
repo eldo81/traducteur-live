@@ -152,7 +152,7 @@ const Headset = (() => {
     teams: {
       name: 'Microsoft Teams',
       where: 'Teams → … (en haut) → Paramètres → Appareils → Haut-parleur et Micro. Teams le retient pour tous les appels.',
-      sticky: 'Dans le même écran : Suppression du bruit = Faible (sinon Teams peut couper la voix traduite).',
+      sticky: 'Choisissez les câbles par leur nom, jamais « Par défaut » : Teams bascule tout seul sur un casque Bluetooth qui se connecte (l\'interlocuteur entendrait alors votre français). Revérifiez après chaque connexion du casque. Suppression du bruit = Faible (sinon Teams coupe la voix traduite). Windows : Panneau de configuration → Son → onglet Communications → « Ne rien faire » (sinon Windows baisse le volume de la traduction). Le plus fiable : Teams dans Chrome (teams.microsoft.com) avec l\'extension, sans câble.',
     },
     meet: {
       name: 'Google Meet (Chrome)',
