@@ -170,9 +170,32 @@
 
   /* Moteur audio de la page (Zoom web…) : tout ce qui part vers les haut-parleurs */
   const nativeConnect = AudioNode.prototype.connect;
+  const nativeDisconnect = AudioNode.prototype.disconnect;
   const taps = new WeakMap();
+  /* Le son que la page joue via WebAudio passe par un « gain » à nous :
+   * c'est ce qui permet de baisser la voix originale même hors <audio>. */
+  const ducks = new Map();                  // AudioContext de la page → GainNode
+  let duckLevel = 1;
+  function duckFor(c) {
+    let g = ducks.get(c);
+    if (!g) { g = c.createGain(); g.gain.value = duckLevel; nativeConnect.call(g, c.destination); ducks.set(c, g); }
+    return g;
+  }
+  const pageDest = (node, target) => target instanceof AudioDestinationNode && node.context !== ctx && node.context instanceof AudioContext;
+  AudioNode.prototype.disconnect = function (target, ...rest) {
+    if (target && pageDest(this, target)) {
+      try { nativeDisconnect.call(this, duckFor(this.context), ...rest); } catch {}
+      const tap = taps.get(this.context);
+      if (tap) { try { nativeDisconnect.call(this, tap); } catch {} }
+      return;
+    }
+    return nativeDisconnect.call(this, target, ...rest);
+  };
   AudioNode.prototype.connect = function (target, ...rest) {
-    const r = nativeConnect.call(this, target, ...rest);
+    let r;
+    try { r = pageDest(this, target) ? nativeConnect.call(this, duckFor(this.context), ...rest) : nativeConnect.call(this, target, ...rest); }
+    catch (e) { if (pageDest(this, target)) r = nativeConnect.call(this, target, ...rest); else throw e; }
+    if (pageDest(this, target)) r = target;
     try {
       const c = this.context;
       if (target instanceof AudioDestinationNode && c !== ctx && c instanceof AudioContext) {
@@ -389,7 +412,10 @@
 
   function duckOriginal(on) {
     clearInterval(volTimer);
-    const apply = (v) => document.querySelectorAll('audio, video').forEach((m) => { if (!m.__ilOwn) m.volume = v; });
+    const apply = (v) => {
+      document.querySelectorAll('audio, video').forEach((m) => { if (!m.__ilOwn) m.volume = v; });
+      duckLevel = v; ducks.forEach((g) => { g.gain.value = v; });
+    };
     if (!on) { apply(1); return; }
     const v = settings ? settings.originalVolume : 0.1;
     apply(v);
@@ -429,6 +455,7 @@
         .fr { font-size: 16px; font-weight: 600; } .en { color: #ffb37a; }
         .foot { display: flex; gap: 6px; } .foot button { flex: 1; font-weight: 500; font-size: 12px; padding: 6px; }
         .min .b { display: none; }
+        .diag { font-size: 11px; color: #8a97a8; } .diag b.ok { color: #2bb673; } .diag b.ko { color: #ff4d5e; }
       </style>
       <div class="p">
         <div class="h" title="Réduire / agrandir"><span class="d"></span><span class="t">Interprète</span><span class="s">Arrêté — micro normal</span></div>
@@ -437,6 +464,7 @@
             <button data-m="auto">Auto</button><button data-m="listen">Écoute</button>
             <button data-m="speak">Parle</button><button data-m="off" class="off">Arrêt</button>
           </div>
+          <div class="diag"></div>
           <div class="sub"><small>Il dit (traduit en français)</small><div class="fr">—</div></div>
           <div class="sub"><small>Vous dites (envoyé en anglais)</small><div class="en">—</div></div>
           <div class="foot"><button data-a="app">⤢ Grande fenêtre</button><button data-a="copy">Copier</button><button data-a="opt">Réglages</button></div>
@@ -446,7 +474,9 @@
     ui = {
       root, dot: root.querySelector('.d'), st: root.querySelector('.s'),
       fr: root.querySelector('.fr'), en: root.querySelector('.en'), panel: root.querySelector('.p'),
+      diag: root.querySelector('.diag'),
     };
+    startDiag();
     root.querySelector('.h').addEventListener('click', () => ui.panel.classList.toggle('min'));
     // Les boutons passent par l'extension : la commande atteint le cadre qui porte l'appel
     root.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => ask({ type: 'cmdTab', cmd: { type: 'setMode', mode: b.dataset.m } })));
@@ -496,7 +526,27 @@
     emit({ type: 'status', status: lastStatus });
     uiStatus(lastStatus);
   }
+  /* Diagnostic visible : l'appel arrive-t-il ? combien de traductions ? */
+  const stats = { fr: 0, heardAt: 0 };
+  function startDiag() {
+    let an = null; const buf = new Uint8Array(512);
+    setInterval(() => {
+      if (!ui) return;
+      if (!channels.listen) { ui.diag.textContent = ''; return; }
+      if (!an && call.dest) { an = audio().createAnalyser(); an.fftSize = 512; audio().createMediaStreamSource(call.dest.stream).connect(an); }
+      if (an) {
+        an.getByteTimeDomainData(buf);
+        let sum = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+        if (Math.sqrt(sum / buf.length) > 0.01) stats.heardAt = Date.now();
+      }
+      const heard = Date.now() - stats.heardAt < 3000;
+      const vol = Math.round((settings ? settings.originalVolume : 0.1) * 100);
+      ui.diag.innerHTML = 'Son de l\'appel : <b class="' + (heard ? 'ok">reçu' : 'ko">rien') + '</b> · Traductions FR : <b>' + stats.fr + '</b> · Original : ' + vol + ' %' +
+        (settings && !settings.hearFr ? ' · <b class="ko">voix FR coupée (Réglages)</b>' : '');
+    }, 500);
+  }
   function subtitle(dir, text, done) {
+    if (done && dir === 'listen') stats.fr++;
     live[dir] = text;
     let line = null;
     if (done) { line = { t: new Date().toLocaleTimeString('fr-FR'), dir, text }; log.push(line); }
@@ -520,5 +570,5 @@
   }
 
   // Accès pour les tests automatisés
-  window.__interpreteLiveDebug = { setMode, onEvent, channels, mic, call, get mode() { return mode; }, get announced() { return announced; } };
+  window.__interpreteLiveDebug = { setMode, onEvent, ducks, duckOriginal, stats, channels, mic, call, get mode() { return mode; }, get announced() { return announced; } };
 })();
