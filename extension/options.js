@@ -1,4 +1,4 @@
-const DEFAULTS = { model: 'gpt-realtime-2', voice: 'cedar', accent: 'senegal', hearFr: true, originalVolume: 0.2 };
+const DEFAULTS = { model: 'gpt-realtime-2', voice: 'cedar', accent: 'senegal', hearFr: true, originalVolume: 0.1 };
 const $ = (id) => document.getElementById(id);
 const fields = ['apiKey', 'model', 'voice', 'accent', 'hearFr', 'originalVolume'];
 

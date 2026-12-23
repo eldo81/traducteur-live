@@ -3,7 +3,7 @@
 const API = 'https://api.openai.com/v1';
 const DEFAULTS = {
   model: 'gpt-realtime-2', voice: 'cedar', accent: 'senegal',
-  hearFr: true, originalVolume: 0.2, transcribe: 'gpt-live-transcribe',
+  hearFr: true, originalVolume: 0.1, transcribe: 'gpt-live-transcribe',
 };
 
 async function httpError(r) {

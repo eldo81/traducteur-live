@@ -316,6 +316,7 @@ VOICE & ACCENT: You are an English-speaking West African businessman (Nigeria / 
     const ch = channels[dir];
     if (!ch) return;
     ch.closed = true;
+    clearTimeout(ch.cutTimer);
     delete channels[dir];
     try { ch.dc && ch.dc.close(); } catch {}
     try { ch.pc && ch.pc.close(); } catch {}
@@ -325,8 +326,38 @@ VOICE & ACCENT: You are an English-speaking West African businessman (Nigeria / 
 
   const send = (ch, o) => { if (ch.dc && ch.dc.readyState === 'open') ch.dc.send(JSON.stringify(o)); };
 
+  /* ---------------------------------------------------------------
+   * Monologue (vidéo, présentation, interlocuteur qui enchaîne sans pause) :
+   * sans silence, la détection de tour ne se déclenche jamais et rien n'est
+   * traduit. On coupe donc l'écoute toutes les MAX_SEGMENT_MS.
+   * ------------------------------------------------------------- */
+  const MAX_SEGMENT_MS = 6000;
+  function armCut(ch) {
+    clearTimeout(ch.cutTimer);
+    if (ch.dir !== 'listen' || ch.closed) return;
+    ch.cutTimer = setTimeout(() => {
+      if (!ch.speaking || ch.closed) return;
+      ch.manualCommit = true;
+      send(ch, { type: 'input_audio_buffer.commit' });
+    }, MAX_SEGMENT_MS);
+  }
+  function requestResponse(ch) {
+    if (ch.resp.size) { ch.pending = (ch.pending || 0) + 1; return; } // une traduction à la fois
+    send(ch, { type: 'response.create' });
+  }
+
   function onEvent(ch, ev) {
     switch (ev.type) {
+      case 'input_audio_buffer.speech_started':
+        ch.speaking = true; armCut(ch);
+        break;
+      case 'input_audio_buffer.speech_stopped':
+        ch.speaking = false; clearTimeout(ch.cutTimer);
+        break;
+      case 'input_audio_buffer.committed':
+        if (ch.manualCommit) { ch.manualCommit = false; requestResponse(ch); }
+        if (ch.speaking) armCut(ch);
+        break;
       case 'response.created':
         ch.resp.set(ev.response.id, '');
         break;
@@ -342,11 +373,15 @@ VOICE & ACCENT: You are an English-speaking West African businessman (Nigeria / 
         const t = (ch.resp.get(ev.response && ev.response.id) || '').trim();
         ch.resp.delete(ev.response && ev.response.id);
         if (t && !t.startsWith(SILENT_MARK)) subtitle(ch.dir, t, true);
+        if (ch.pending && !ch.resp.size) { ch.pending--; send(ch, { type: 'response.create' }); }
         break;
       }
       case 'error': {
         const m = (ev.error && ev.error.message) || '';
-        if (/no active response|cancel/i.test(m)) break;
+        if (/no active response|cancel|buffer too small|commit_empty|already has an active response/i.test(m + ' ' + ((ev.error && ev.error.code) || ''))) {
+          if (/already has an active response/i.test(m)) ch.pending = (ch.pending || 0) + 1;
+          break;
+        }
         status('err', 'OpenAI : ' + m);
         break;
       }
@@ -401,9 +436,9 @@ VOICE & ACCENT: You are an English-speaking West African businessman (Nigeria / 
     clearInterval(volTimer);
     const apply = (v) => document.querySelectorAll('audio, video').forEach((m) => { if (!m.__ilOwn) m.volume = v; });
     if (!on) { apply(1); return; }
-    const v = settings ? settings.originalVolume : 0.2;
+    const v = settings ? settings.originalVolume : 0.1;
     apply(v);
-    volTimer = setInterval(() => { apply(settings ? settings.originalVolume : 0.2); syncSink(); }, 1000);
+    volTimer = setInterval(() => { apply(settings ? settings.originalVolume : 0.1); syncSink(); }, 1000);
   }
 
   const label = (m) => ({ auto: 'Auto', listen: 'Écoute', speak: 'Parle', off: 'Arrêt' }[m] || m);
@@ -517,6 +552,18 @@ VOICE & ACCENT: You are an English-speaking West African businessman (Nigeria / 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildUI);
   else buildUI();
 
+  /* Teams : un lien de réunion propose d'ouvrir l'application Teams (qui
+   * contourne l'interprète). On choisit tout seul « Continuer sur ce navigateur ». */
+  if (TOP && /(^|\.)teams\.(microsoft|live|cloud\.microsoft)/.test(location.hostname)) {
+    const WEB_BTN = /continuer (sur|dans) ce navigateur|continue on this browser|rejoindre sur le web|join on the web|utiliser l.application web|use the web app/i;
+    let tries = 0;
+    const t = setInterval(() => {
+      if (++tries > 60) return clearInterval(t);
+      const b = [...document.querySelectorAll('button, a, [role="button"]')].find((x) => WEB_BTN.test((x.textContent || '') + ' ' + (x.getAttribute('aria-label') || '')));
+      if (b) { clearInterval(t); b.click(); }
+    }, 500);
+  }
+
   // Accès pour les tests automatisés
-  window.__interpreteLiveDebug = { setMode, channels, mic, call, get mode() { return mode; }, get announced() { return announced; } };
+  window.__interpreteLiveDebug = { setMode, onEvent, channels, mic, call, get mode() { return mode; }, get announced() { return announced; } };
 })();
